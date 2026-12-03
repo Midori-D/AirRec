@@ -14,7 +14,7 @@ import Foundation
 @MainActor
 final class DeveloperDiskImageStore: ObservableObject {
 
-    enum MountMethod: String {
+    enum MountMethod: String, CaseIterable {
         /// iOS 17 – 26.3: image mounter, personalized image.
         case personalized
         /// iOS 26.4 and later: cryptexd installs the DDI cryptex.
@@ -74,29 +74,48 @@ final class DeveloperDiskImageStore: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var statusMessage: String?
 
-    private nonisolated static var rootDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DDI")
-    }
+    private nonisolated static let rootDirectory: URL = {
+        let files = FileManager.default
+        let oldRoot = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DDI", isDirectory: true)
+        let documentsRoot = files.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DDI", isDirectory: true)
+        migrateLegacyFiles(from: oldRoot, to: documentsRoot, using: files)
+        return documentsRoot
+    }()
 
-    /// This device's file set. Builds before the cryptex split kept the
-    /// personalized files directly in `DDI/`; they are moved into place
-    /// rather than downloaded again.
     nonisolated static var directory: URL {
-        let dir = rootDirectory.appendingPathComponent(mountMethod.mirrorFolder)
-        migrateLegacyFiles(into: dir)
-        return dir
+        rootDirectory.appendingPathComponent(mountMethod.mirrorFolder, isDirectory: true)
     }
 
-    private nonisolated static func migrateLegacyFiles(into dir: URL) {
-        guard mountMethod == .personalized else { return }
-        let fm = FileManager.default
-        for c in MountMethod.personalized.components {
-            let old = rootDirectory.appendingPathComponent(c.rawValue)
-            guard fm.fileExists(atPath: old.path) else { continue }
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let new = dir.appendingPathComponent(c.rawValue)
-            if fm.fileExists(atPath: new.path) { try? fm.removeItem(at: old) } else { try? fm.moveItem(at: old, to: new) }
+    private nonisolated static func migrateLegacyFiles(from oldRoot: URL, to documentsRoot: URL, using files: FileManager) {
+        guard files.fileExists(atPath: oldRoot.path) else { return }
+
+        // Older builds kept personalized components directly under the old root.
+        let personalized = oldRoot.appendingPathComponent(MountMethod.personalized.mirrorFolder, isDirectory: true)
+        for component in MountMethod.personalized.components {
+            let source = oldRoot.appendingPathComponent(component.rawValue)
+            let destination = personalized.appendingPathComponent(component.rawValue)
+            guard files.fileExists(atPath: source.path), !files.fileExists(atPath: destination.path) else { continue }
+            moveLegacyItem(at: source, to: destination, using: files)
+        }
+
+        for method in MountMethod.allCases {
+            let source = oldRoot.appendingPathComponent(method.mirrorFolder, isDirectory: true)
+            let destination = documentsRoot.appendingPathComponent(method.mirrorFolder, isDirectory: true)
+            // Keep each image set together, including when Files already contains a user-supplied set.
+            guard files.fileExists(atPath: source.path), !files.fileExists(atPath: destination.path) else { continue }
+            moveLegacyItem(at: source, to: destination, using: files)
+        }
+    }
+
+    private nonisolated static func moveLegacyItem(at source: URL, to destination: URL, using files: FileManager) {
+        do {
+            try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.moveItem(at: source, to: destination)
+        } catch {
+            let failure = error as NSError
+            airRecordLog("DDI migration failed: \(failure.domain) \(failure.code)")
         }
     }
 
@@ -228,9 +247,5 @@ final class DeveloperDiskImageStore: ObservableObject {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try Data(contentsOf: url)
         try data.write(to: self.url(for: component), options: .atomic)
-    }
-
-    static func removeAll() {
-        try? FileManager.default.removeItem(at: rootDirectory)
     }
 }

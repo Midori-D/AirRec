@@ -67,9 +67,25 @@ enum AirRecordAXClient {
                               observe: @escaping (AirRecordAXMilestone) -> Void) throws -> AirRecordAXOutcome {
         guard shouldContinue() else { return .waiting("통화 상태 재확인") }
         DDIMounter.primeCryptoProvider()
+        let pairingData: Data
+        do {
+            pairingData = try Data(contentsOf: URL(fileURLWithPath: pairingPath))
+        } catch {
+            let failure = error as NSError
+            airRecordLog("Pairing file read failed: \(failure.domain) \(failure.code)")
+            if (error as? CocoaError)?.code == .fileReadNoSuchFile {
+                throw AirRecordAXError(message: "페어링 파일 없음 · 설정에서 다시 가져오세요.")
+            }
+            throw AirRecordAXError(message: "페어링 파일 읽기 불가 · 잠금 해제 후 AirRec을 다시 열어 주세요.")
+        }
         var pairing: OpaquePointer?
-        try check("페어링 파일 읽기") { rp_pairing_file_read(pairingPath, &pairing) }
         defer { if let pairing { rp_pairing_file_free(pairing) } }
+        try pairingData.withUnsafeBytes { raw in
+            guard !raw.isEmpty, let base = raw.bindMemory(to: UInt8.self).baseAddress else {
+                throw AirRecordAXError(message: "페어링 파일이 비어 있습니다. 설정에서 다시 가져오세요.")
+            }
+            try check("페어링 파일 해석") { rp_pairing_file_from_bytes(base, UInt(raw.count), &pairing) }
+        }
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = UInt16(49152).bigEndian
@@ -143,6 +159,9 @@ enum AirRecordAXClient {
         // Only our fixed protocol labels may reach app status; never remote UI text.
         if let range = raw.range(of: "CallTap AX:") {
             throw AirRecordAXError(message: String(raw[range.lowerBound...].prefix(180)))
+        }
+        if operation == "페어링 파일 해석" {
+            throw AirRecordAXError(message: "페어링 파일 형식 확인 실패 (코드 \(code)) · 설정에서 다시 가져오세요.")
         }
         throw AirRecordAXError(message: "\(operation) 실패 (코드 \(code)). LocalDevVPN·개발자 디스크 확인 필요")
     }

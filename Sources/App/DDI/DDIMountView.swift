@@ -63,11 +63,15 @@ struct DDIMountView: View {
                 }
             }
             .onAppear {
+                refreshImageState()
                 refreshVPNState()
                 subscribeToNetworkOnce()
             }
             .onReceive(NotificationCenter.default.publisher(
-                for: UIApplication.didBecomeActiveNotification)) { _ in refreshVPNState() }
+                for: UIApplication.didBecomeActiveNotification)) { _ in
+                    refreshImageState()
+                    refreshVPNState()
+            }
             .onOpenURL { url in
                 if !url.isFileURL { refreshVPNState() }   // LocalDevVPN bounced us back
             }
@@ -131,6 +135,11 @@ struct DDIMountView: View {
 
     /// Hop back to the main actor for the @State write.
     @MainActor private func onWiFiChanged(_ connected: Bool) { onWiFi = connected }
+
+    private func refreshImageState() {
+        imagesReady = DeveloperDiskImageStore.isComplete
+        if imagesReady { downloadError = nil }
+    }
 
     private func refreshVPNState() {
         vpnInstalled = LocalDevVPN.isInstalled
@@ -257,8 +266,7 @@ struct DDIMountView: View {
                     Task {
                         do {
                             try await images.download()
-                            imagesReady = DeveloperDiskImageStore.isComplete
-                            downloadError = nil
+                            refreshImageState()
                         } catch {
                             downloadError = error.localizedDescription
                         }

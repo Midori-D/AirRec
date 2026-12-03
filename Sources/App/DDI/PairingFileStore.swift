@@ -63,6 +63,22 @@ enum PairingFileStore {
         try? FileManager.default.attributesOfItem(atPath: storedURL.path)[.modificationDate] as? Date
     }
 
+    /// A locked incoming call opens the record again on the AX worker. Keep it
+    /// available after the first unlock following a reboot, including records
+    /// imported by versions that used complete protection.
+    static func prepareForBackgroundAccess() throws {
+        let files = FileManager.default
+        let attributes: [FileAttributeKey: Any] = [
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+            .posixPermissions: 0o600,
+        ]
+        let current = try files.attributesOfItem(atPath: storedURL.path)
+        guard current[.protectionKey] as? FileProtectionType != .completeUntilFirstUserAuthentication
+                || (current[.posixPermissions] as? NSNumber)?.intValue != 0o600 else { return }
+        try files.setAttributes(attributes, ofItemAtPath: storedURL.path)
+        airRecordLog("Pairing file background access prepared")
+    }
+
     /// Copy a user-picked file into place.
     ///
     /// The picker hands back a security-scoped URL that is only readable inside
@@ -80,7 +96,7 @@ enum PairingFileStore {
                                                 withIntermediateDirectories: true)
         // 0600 from the start: this file authenticates as a trusted host to the
         // device, so it deserves the same care as a private key.
-        try data.write(to: dest, options: [.atomic, .completeFileProtection])
+        try data.write(to: dest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600],
                                                ofItemAtPath: dest.path)
         airRecordLog("Pairing file imported (\(data.count)B)")

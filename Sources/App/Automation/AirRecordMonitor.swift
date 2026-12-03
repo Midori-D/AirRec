@@ -250,6 +250,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
     func resumeIfEnabled() async {
         standby.refreshEnvironment()
         guard UIApplication.shared.applicationState == .active else { return }
+        preparePairingFileAccess()
         standbyAlert.disarm()
         guard isEnabled else { return }
         noteStandbyProgress()
@@ -501,6 +502,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
             failActivation(request: request, message: "설정 탭에서 AirRec 초기 설정을 완료해 주세요.")
             return
         }
+        preparePairingFileAccess()
 
         let deadline = ProcessInfo.processInfo.systemUptime + max(0, retryTunnelFor)
         var probe: LocalDevVPN.TunnelProbe
@@ -570,6 +572,17 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         if UIApplication.shared.applicationState == .background { appDidEnterBackground() }
         setStatus(waitingStatus)
         evaluate()
+    }
+
+    private func preparePairingFileAccess() {
+        guard PairingFileStore.exists else { return }
+        do {
+            try PairingFileStore.prepareForBackgroundAccess()
+        } catch {
+            let failure = error as NSError
+            airRecordLog("Pairing file protection update failed: \(failure.domain) \(failure.code)")
+            recordEvent("페어링 파일 보호 설정 갱신 실패 · 잠금 해제 후 AirRec을 다시 열어 주세요.")
+        }
     }
 
     func stop() {

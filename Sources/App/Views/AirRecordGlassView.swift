@@ -201,7 +201,6 @@ struct AirRecordGlassView: View {
             preparationCard
             backgroundCard
             shortcutCard
-            incomingCallDisplayCard
             callTimingCard
             AirRecordVersionLabel(version: version)
                 .font(.footnote)
@@ -227,7 +226,7 @@ struct AirRecordGlassView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("AirRec이 이 아이폰의 개발자 서비스에 연결할 수 있도록 페어링 파일과 개발자 디스크를 준비하는 과정입니다.")
                     AirRecordInfoRow("Q. 페어링 파일은 어디서 가져오나요?", value: "iLoader에서 ‘페어링 파일 관리’를 선택한 뒤 .plist 확장자 파일을 기기로 가져오세요.")
-                    AirRecordInfoRow("Q. DDI 파일은 어디에 저장되나요?", value: "다운로드한 파일은 AirRec 앱 데이터에 저장됩니다. AirRec을 삭제하면 다운로드한 파일도 지워집니다.")
+                    AirRecordInfoRow("Q. DDI 파일은 어디에 저장되나요?", value: "파일 앱의 ‘나의 iPhone → AirRec → DDI’ 폴더에서 볼 수 있습니다. AirRec을 삭제하면 이 폴더도 지워집니다.")
                     AirRecordInfoRow("Q. 앱을 재설치하고 DDI를 내려받으면 용량이 늘어나나요?", value: "재설치 때마다 앱에 파일이 쌓이지는 않습니다.")
                     AirRecordInfoRow("Q. 페어링 파일을 불러오려는데 응답이 없어요.", value: "파일 앱에서 .plist 파일을 길게 누른 뒤 ‘공유’ → ‘AirRec’을 선택하세요.")
                 }
@@ -392,6 +391,8 @@ struct AirRecordGlassView: View {
             Text("AirRec 단축어 자동화 중 다이내믹 아일랜드 진행 표시가 불편하면 설정에서 꺼 주세요.")
                 .font(.footnote).foregroundStyle(.secondary)
             Divider()
+            incomingCallDisplaySettings
+            Divider()
             Link(destination: URL(string: "shortcuts://")!) {
                 Label("단축어 탭 열기", systemImage: "arrow.up.forward.app")
             }
@@ -440,10 +441,17 @@ struct AirRecordGlassView: View {
         }
     }
 
-    private var incomingCallDisplayCard: some View {
-        AirRecordCard {
+    private var incomingCallDisplaySettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
             AirRecordHeading("착신 통화 화면", systemImage: "phone.arrow.down.left", tint: accent)
-            Divider()
+            Link(destination: URL(string: "App-prefs:root=Phone&path=INCOMING_CALL_STYLE")!) {
+                settingsActionLabel("착신 통화 설정 열기")
+            }
+            .buttonStyle(.plain)
+            Link(destination: URL(string: "App-prefs:com.apple.mobilephone")!) {
+                settingsActionLabel("전화 앱 설정 열기")
+            }
+            .buttonStyle(.plain)
             Text("설정 → 앱 → 전화 → 착신 통화 → 전체 화면")
                 .font(.subheadline.weight(.semibold))
             Text("아이폰 사용 중 전화를 받을 때 기본 통화 화면이 열리도록 설정해 주세요. 배너로 받으면 AirRec이 녹음 버튼을 찾지 못할 수 있습니다.")
