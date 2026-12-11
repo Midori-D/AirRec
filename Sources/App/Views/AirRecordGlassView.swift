@@ -374,6 +374,8 @@ struct AirRecordGlassView: View {
             shortcutPermissionHint
             shortcutExampleLink("AirRec(발신)", imageName: "AirRecOutgoingShortcutExample")
             Divider()
+            outgoingNotificationControls
+            Divider()
             Link(destination: URL(string: "https://www.icloud.com/shortcuts/17467870cbcd41c3a06912673661a8a4")!) {
                 Label("AirRec(수신) 단축어 추가", systemImage: "plus.circle")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -403,14 +405,14 @@ struct AirRecordGlassView: View {
             DisclosureGroup("AirRec 단축어 자동화란?") {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Wi-Fi와 LocalDevVPN 연결 상태에 따라 AirRec의 동작이 달라질 수 있습니다. 단축어로 필요한 연결 동작을 자동화할 수 있습니다.")
-                    AirRecordInfoRow("1. AirRec(발신) 작동 원리", value: "전화 앱 열림 → LocalDevVPN 연결 → AirRec 상태 확인 → 발신 감지 → 셀룰러 데이터 끄기 → 통화 녹음 → 통화 종료 감지 → 셀룰러 데이터 켜기 → LocalDevVPN 연결 해제(선택 사항)")
+                    AirRecordInfoRow("1. 기존 AirRec(발신) 공유 단축어", value: "전화 앱 열림 → LocalDevVPN 연결 → AirRec 상태 확인 → 발신 감지 → 셀룰러 데이터 끄기 → 통화 녹음 → 통화 종료 감지 → 셀룰러 데이터 켜기 → LocalDevVPN 연결 해제(선택 사항)")
                     AirRecordInfoRow("2. AirRec(수신) 작동 원리", value: "AirRec 수신 감지 → 수신 알림 → 단축어 자동화 → LocalDevVPN 연결")
                 }
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
             }
             DisclosureGroup("AirRec(발신) 단축어 로직 설명") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("전화 앱이 열릴 시 단축어가 실행됩니다. 셀룰러가 꺼질 경우 LocalDevVPN이 정상 작동하므로 이를 이용합니다.")
+                    Text("기존 공유 단축어는 전화 앱이 열리면 실행됩니다. 셀룰러 데이터를 끄면 LocalDevVPN이 작동하는 환경을 이용합니다.")
                     AirRecordInfoRow("1. 전화 앱이 열립니다.", value: "LocalDevVPN이 자동으로 연결됩니다.")
                     AirRecordInfoRow("2. AirRec이 상태를 확인합니다.", value: "AirRec이 준비되지 않았으면 알림을 보냅니다.")
                     AirRecordInfoRow("3. AirRec이 발신을 대기합니다.", value: "발신 대기 기본값은 20초입니다. 아래 시간 설정에서 변경 할 수 있습니다.")
@@ -478,6 +480,30 @@ struct AirRecordGlassView: View {
         .buttonStyle(.plain)
     }
 
+    private var outgoingNotificationControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("발신 감지 알림", isOn: Binding(
+                get: { standbyAlert.isOutgoingEnabled },
+                set: { enabled in Task { await standbyAlert.setOutgoingEnabled(enabled) } }
+            ))
+            .font(.headline)
+            .disabled(standbyAlert.isRequestingPermission || standby.isLiveContainer)
+            Text("AirRec이 발신을 감지하면 통화당 한 번 알림을 보냅니다.")
+                .font(.footnote).foregroundStyle(.secondary)
+            callNotificationPermissionControls
+            DisclosureGroup("발신 알림으로 자동화하기") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("단축어에서 새 ‘알림’ 자동화를 만들고 AirRec을 선택하세요. 제목에 ‘\(AirRecordStandbyAlert.outgoingNotificationTitle)’가 포함되도록 설정한 뒤 ‘즉시 실행’을 선택하세요.")
+                    Text("Wi-Fi에 연결되어 있으면 LocalDevVPN을 연결하세요.")
+                    Text("Wi-Fi에 연결되지 않았으면 ‘셀룰러 데이터 끄기 → LocalDevVPN 연결 → 발신종료 → 셀룰러 데이터 켜기’를 실행하세요.")
+                    Text("새 자동화가 작동하는 것을 확인한 뒤, 기존 ‘전화 앱이 열릴 때’ 자동화를 끄세요.")
+                }
+                .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+            }
+            .font(.subheadline)
+        }
+    }
+
     private var incomingNotificationControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("전화 수신 알림", isOn: Binding(
@@ -488,13 +514,18 @@ struct AirRecordGlassView: View {
             .disabled(standbyAlert.isRequestingPermission || standby.isLiveContainer)
             Text("전화가 오면 ‘\(AirRecordStandbyAlert.incomingNotificationTitle)’ 알림을 보냅니다. 이 알림으로 LocalDevVPN 연결을 자동화할 수 있어요.")
                 .font(.footnote).foregroundStyle(.secondary)
-            notificationPermissionStatus
-            if standbyAlert.hasAlertPermission == false && !standbyAlert.canRequestPermission && !standby.isLiveContainer {
-                Button { openAppSettings() } label: {
-                    Label("AirRec 설정 열기", systemImage: "arrow.up.forward.app")
-                }
-                .font(.subheadline.weight(.semibold))
+            callNotificationPermissionControls
+        }
+    }
+
+    @ViewBuilder
+    private var callNotificationPermissionControls: some View {
+        notificationPermissionStatus
+        if standbyAlert.hasAlertPermission == false && !standbyAlert.canRequestPermission && !standby.isLiveContainer {
+            Button { openAppSettings() } label: {
+                Label("AirRec 설정 열기", systemImage: "arrow.up.forward.app")
             }
+            .font(.subheadline.weight(.semibold))
         }
     }
 

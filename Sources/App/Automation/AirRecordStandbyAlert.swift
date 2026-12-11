@@ -7,6 +7,7 @@ import UserNotifications
 
 private let statusNotificationID = "AirRecord.monitoringStatus"
 private let incomingNotificationIDPrefix = "AirRecord.incomingCall."
+private let outgoingNotificationIDPrefix = "AirRecord.outgoingCall."
 
 final class AirRecordNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
@@ -34,7 +35,9 @@ final class AirRecordNotificationDelegate: NSObject, UIApplicationDelegate, UNUs
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let identifier = notification.request.identifier
         if identifier == statusNotificationID { return [.banner, .list, .sound] }
-        if identifier.hasPrefix(incomingNotificationIDPrefix) { return [.banner, .list] }
+        if identifier.hasPrefix(incomingNotificationIDPrefix) || identifier.hasPrefix(outgoingNotificationIDPrefix) {
+            return [.banner, .list]
+        }
         return []
     }
 }
@@ -43,9 +46,11 @@ final class AirRecordNotificationDelegate: NSObject, UIApplicationDelegate, UNUs
 final class AirRecordStandbyAlert: ObservableObject {
     static let shared = AirRecordStandbyAlert()
     static let incomingNotificationTitle = "AirRec 수신 감지"
+    static let outgoingNotificationTitle = "AirRec 발신 감지"
 
     @Published private(set) var isEnabled = UserDefaults.standard.bool(forKey: AirRecordStandbyAlert.preferenceKey)
     @Published private(set) var isIncomingEnabled = UserDefaults.standard.bool(forKey: AirRecordStandbyAlert.incomingPreferenceKey)
+    @Published private(set) var isOutgoingEnabled = UserDefaults.standard.bool(forKey: AirRecordStandbyAlert.outgoingPreferenceKey)
     @Published private(set) var lastIncomingNotificationAt =
         UserDefaults.standard.object(forKey: AirRecordStandbyAlert.lastIncomingNotificationKey) as? Date
     @Published private(set) var isRequestingPermission = false
@@ -54,6 +59,7 @@ final class AirRecordStandbyAlert: ObservableObject {
 
     private static let preferenceKey = "AirRecord.standbyAlert.enabled"
     private static let incomingPreferenceKey = "AirRecord.incomingAlert.enabled"
+    private static let outgoingPreferenceKey = "AirRecord.outgoingAlert.enabled"
     private static let lastIncomingNotificationKey = "AirRecord.incomingAlert.lastNotificationAt"
     private static let notificationID = "AirRecord.standbyAlert"
     private static let graceSeconds = 180
@@ -77,6 +83,13 @@ final class AirRecordStandbyAlert: ObservableObject {
         if enabled, !(await requestPermission()) { return }
         isIncomingEnabled = enabled
         defaults.set(enabled, forKey: Self.incomingPreferenceKey)
+    }
+
+    func setOutgoingEnabled(_ enabled: Bool) async {
+        guard enabled != isOutgoingEnabled, !isRequestingPermission else { return }
+        if enabled, !(await requestPermission()) { return }
+        isOutgoingEnabled = enabled
+        defaults.set(enabled, forKey: Self.outgoingPreferenceKey)
     }
 
     func requestPermission() async -> Bool {
@@ -118,26 +131,30 @@ final class AirRecordStandbyAlert: ObservableObject {
         }
     }
 
-    func notifyIncomingCall(_ callID: UUID) async -> Bool {
+    func notifyCall(_ callID: UUID, isOutgoing: Bool) async -> Bool {
         let settings = await center.notificationSettings()
-        guard isIncomingEnabled, !Task.isCancelled else { return false }
+        guard isOutgoing ? isOutgoingEnabled : isIncomingEnabled, !Task.isCancelled else { return false }
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral: break
         default: return false
         }
 
         let content = UNMutableNotificationContent()
-        content.title = Self.incomingNotificationTitle
-        let request = UNNotificationRequest(identifier: incomingNotificationIDPrefix + callID.uuidString,
+        content.title = isOutgoing ? Self.outgoingNotificationTitle : Self.incomingNotificationTitle
+        let prefix = isOutgoing ? outgoingNotificationIDPrefix : incomingNotificationIDPrefix
+        let request = UNNotificationRequest(identifier: prefix + callID.uuidString,
                                             content: content, trigger: nil)
         do {
             try await center.add(request)
-            let submittedAt = Date()
-            lastIncomingNotificationAt = submittedAt
-            defaults.set(submittedAt, forKey: Self.lastIncomingNotificationKey)
+            if !isOutgoing {
+                let submittedAt = Date()
+                lastIncomingNotificationAt = submittedAt
+                defaults.set(submittedAt, forKey: Self.lastIncomingNotificationKey)
+            }
             return true
         } catch {
-            airRecordLog("AirRec incoming notification failed: \(error.localizedDescription)")
+            let direction = isOutgoing ? "outgoing" : "incoming"
+            airRecordLog("AirRec \(direction) notification failed: \(error.localizedDescription)")
             return false
         }
     }

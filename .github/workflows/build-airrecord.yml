@@ -1,5 +1,5 @@
 name: Build AirRec
-run-name: Build AirRec - 1.4.6
+run-name: Build AirRec - 1.4.7
 on:
   workflow_dispatch:
 permissions:
