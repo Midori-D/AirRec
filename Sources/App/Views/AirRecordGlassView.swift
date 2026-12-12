@@ -352,7 +352,7 @@ struct AirRecordGlassView: View {
                 Text("다른 앱을 사용하거나 화면이 꺼진 동안에도 통화 상태를 확인할 수 있도록 AirRec의 대기를 유지합니다.")
                 AirRecordInfoRow("Q. 위치 권한은 왜 필요한가요?", value: "iOS의 백그라운드 위치 기능으로 대기 상태를 유지합니다. 위치 업데이트는 받지만 좌표는 읽거나 저장·전송하지 않고 업데이트 시각만 확인합니다.")
                 AirRecordInfoRow("Q. 배터리가 빨리 소모될 수 있나요?", value: "위치 사용 표시가 나타나거나 배터리가 더 빨리 소모될 수 있습니다.")
-                AirRecordInfoRow("Q. 알림은 언제 오나요?", value: "백그라운드 감시가 확인되지 않거나 단축어의 ‘상태 확인’에서 통화 감시가 준비되지 않았을 때 알림을 보냅니다.")
+                AirRecordInfoRow("Q. 알림은 언제 오나요?", value: "백그라운드 감시가 확인되지 않거나 단축어의 ‘상태확인’에서 통화 감시가 준비되지 않았을 때 알림을 보냅니다.")
             }
             .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
         }
@@ -388,7 +388,7 @@ struct AirRecordGlassView: View {
             callAutomationGuide
             DisclosureGroup("단축어 종류 설명") {
                 VStack(alignment: .leading, spacing: 12) {
-                    AirRecordInfoRow("상태 확인", value: "AirRec이 통화 감시를 준비했는지 확인합니다.")
+                    AirRecordInfoRow("상태확인", value: "AirRec이 통화 감시를 준비했는지 확인합니다.")
                     AirRecordInfoRow("발신종료", value: "활성 통화가 모두 끝날 때까지 기다립니다.")
                     AirRecordInfoRow("수신종료", value: "수신 자동화에서 활성 통화가 모두 끝날 때까지 기다립니다.")
                 }

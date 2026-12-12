@@ -131,7 +131,7 @@ private extension LongRunningIntent where Self: CancellableIntent {
 }
 
 struct CheckAirRecordStatusIntent: AppIntent {
-    static var title: LocalizedStringResource = "상태 확인"
+    static var title: LocalizedStringResource = "상태확인"
     static var description: IntentDescription = "통화 감시가 준비돼 있으면 ‘예’를 반환합니다. 감시가 멈췄으면 ‘아니요’를 반환하고, iOS 알림이 허용되어 있으면 AirRec을 다시 열라는 알림을 즉시 요청합니다."
     static var supportedModes: IntentModes { [.background] }
     static var allowedExecutionTargets: IntentExecutionTargets { [.main] }
@@ -160,8 +160,8 @@ struct AirRecordShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: CheckAirRecordStatusIntent(),
-            phrases: ["\(.applicationName) 상태 확인"],
-            shortTitle: "상태 확인",
+            phrases: ["\(.applicationName) 상태확인"],
+            shortTitle: "상태확인",
             systemImageName: "checkmark.shield"
         )
     }

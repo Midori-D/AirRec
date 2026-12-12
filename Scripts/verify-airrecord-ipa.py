@@ -18,7 +18,7 @@ def verify(path):
         info = plistlib.loads(archive.read(prefix + 'Info.plist'))
         if info.get('CFBundleIdentifier') != 'com.midori.airrec':
             raise ValueError('Unexpected app identifier.')
-        if info.get('CFBundleShortVersionString') != '1.4.8' or str(info.get('CFBundleVersion')) != '51':
+        if info.get('CFBundleShortVersionString') != '1.4.9' or str(info.get('CFBundleVersion')) != '52':
             raise ValueError('Unexpected AX app version.')
         if info.get('CFBundleDisplayName') != 'AirRec' or info.get('CFBundleName') != 'AirRec':
             raise ValueError('Unexpected app display name.')
@@ -89,7 +89,7 @@ def verify(path):
             raise ValueError('Status action must return Bool in the main app in background mode.')
         if status.get('systemProtocols') or status.get('parameters') or status.get('openAppWhenRun'):
             raise ValueError('Status action must be a short background action without parameters.')
-        if status['title']['key'] != '상태 확인':
+        if status['title']['key'] != '상태확인':
             raise ValueError('Unexpected status action title.')
         shortcuts = archive.read(prefix+'Metadata.appintents/root.ssu.yaml')
         if any(name in shortcuts for name in
@@ -141,7 +141,7 @@ def verify(path):
         for key in (b'AirRecord.outgoingAlert.lastNotificationAt', b'AirRecord.incomingAlert.lastNotificationAt'):
             if key not in executable:
                 raise ValueError('Call notification history is missing from the app binary.')
-        print(f'PASS: AirRec 1.4.8 (51), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, call-end and status Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
+        print(f'PASS: AirRec 1.4.9 (52), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, call-end and status Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
 
 if __name__ == '__main__':
     verify(sys.argv[1])
