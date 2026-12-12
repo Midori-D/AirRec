@@ -9,15 +9,22 @@ struct AirRecordShortcutStatusView: View {
 
     let accent: Color
     var kind: Kind = .outgoing
-    var incomingNotificationAt: Date? = nil
+    var notificationAt: Date? = nil
     @StateObject private var presence = AirRecordShortcutPresence.shared
 
     private var lastEventAt: Date? {
         switch kind {
-        case .outgoing: return presence.lastActionRunAt
+        case .outgoing, .incoming: return notificationAt
         case .end: return presence.lastEndActionRunAt
-        case .incoming: return incomingNotificationAt
         case .incomingEnd: return presence.lastIncomingEndActionRunAt
+        }
+    }
+
+    private var notificationDirection: String? {
+        switch kind {
+        case .outgoing: return "발신"
+        case .incoming: return "수신"
+        case .end, .incomingEnd: return nil
         }
     }
 
@@ -39,7 +46,7 @@ struct AirRecordShortcutStatusView: View {
     }
 
     var body: some View {
-        let eventName = kind == .incoming ? "수신 알림 요청" : "자동화 실행"
+        let eventName = notificationDirection.map { "\($0) 알림 전송 요청" } ?? "자동화 실행"
         AirRecordCard {
             AirRecordStatusRow(title: title, systemImage: systemImage,
                                isConfirmed: lastEventAt != nil, accent: accent,
@@ -48,7 +55,8 @@ struct AirRecordShortcutStatusView: View {
                 Text("최근 \(eventName): \(used.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(kind == .incoming ? "수신 알림을 보내면 체크가 표시됩니다." : "자동화를 실행하면 체크가 표시됩니다.")
+                Text(notificationDirection.map { "\($0) 알림을 보내면 체크가 표시됩니다." }
+                     ?? "자동화를 실행하면 체크가 표시됩니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

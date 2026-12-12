@@ -95,11 +95,11 @@ struct AirRecordGlassView: View {
                 }
             monitoringCard
             standbySummary
-            // 추후 구현...
-            AirRecordShortcutStatusView(accent: accent)
+            AirRecordShortcutStatusView(accent: accent, kind: .outgoing,
+                                        notificationAt: standbyAlert.lastOutgoingNotificationAt)
             AirRecordShortcutStatusView(accent: accent, kind: .end)
             AirRecordShortcutStatusView(accent: accent, kind: .incoming,
-                                        incomingNotificationAt: standbyAlert.lastIncomingNotificationAt)
+                                        notificationAt: standbyAlert.lastIncomingNotificationAt)
             AirRecordShortcutStatusView(accent: accent, kind: .incomingEnd)
             AirRecordPlannedFeatureView(title: "AirRec 메모 이름 수정", systemImage: "note.text", accent: accent)
             AirRecordPlannedFeatureView(title: "AirBeep (통화 녹음 고지 제거)", systemImage: "speaker.slash", accent: accent)
@@ -366,15 +366,7 @@ struct AirRecordGlassView: View {
         AirRecordCard {
             AirRecordHeading("AirRec 단축어 자동화", systemImage: "square.stack.3d.up", tint: accent)
             Divider()
-            Link(destination: URL(string: "https://www.icloud.com/shortcuts/b362f158794f4d75870615194748b582")!) {
-                Label("AirRec(발신) 단축어 추가", systemImage: "plus.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.bordered).controlSize(.large)
-            shortcutPermissionHint
-            shortcutExampleLink("AirRec(발신)", imageName: "AirRecOutgoingShortcutExample")
-            Divider()
-            outgoingNotificationControls
+            callNotificationControls
             Divider()
             Link(destination: URL(string: "https://www.icloud.com/shortcuts/17467870cbcd41c3a06912673661a8a4")!) {
                 Label("AirRec(수신) 단축어 추가", systemImage: "plus.circle")
@@ -382,9 +374,6 @@ struct AirRecordGlassView: View {
             }
             .buttonStyle(.bordered).controlSize(.large)
             shortcutPermissionHint
-            incomingAutomationExampleLink
-            Divider()
-            incomingNotificationControls
             Divider()
             Button { openAppSettings() } label: {
                 settingsActionLabel("AirRec 단축어 자동화 시 다이내믹 아일랜드 표시 숨기기")
@@ -402,38 +391,10 @@ struct AirRecordGlassView: View {
             .foregroundStyle(accent)
             .buttonStyle(.plain)
             Divider()
-            DisclosureGroup("AirRec 단축어 자동화란?") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Wi-Fi와 LocalDevVPN 연결 상태에 따라 AirRec의 동작이 달라질 수 있습니다. 단축어로 필요한 연결 동작을 자동화할 수 있습니다.")
-                    AirRecordInfoRow("1. 기존 AirRec(발신) 공유 단축어", value: "전화 앱 열림 → LocalDevVPN 연결 → AirRec 상태 확인 → 발신 감지 → 셀룰러 데이터 끄기 → 통화 녹음 → 통화 종료 감지 → 셀룰러 데이터 켜기 → LocalDevVPN 연결 해제(선택 사항)")
-                    AirRecordInfoRow("2. AirRec(수신) 작동 원리", value: "AirRec 수신 감지 → 수신 알림 → 단축어 자동화 → LocalDevVPN 연결")
-                }
-                .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
-            }
-            DisclosureGroup("AirRec(발신) 단축어 로직 설명") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("기존 공유 단축어는 전화 앱이 열리면 실행됩니다. 셀룰러 데이터를 끄면 LocalDevVPN이 작동하는 환경을 이용합니다.")
-                    AirRecordInfoRow("1. 전화 앱이 열립니다.", value: "LocalDevVPN이 자동으로 연결됩니다.")
-                    AirRecordInfoRow("2. AirRec이 상태를 확인합니다.", value: "AirRec이 준비되지 않았으면 알림을 보냅니다.")
-                    AirRecordInfoRow("3. AirRec이 발신을 대기합니다.", value: "발신 대기 기본값은 20초입니다. 아래 시간 설정에서 변경 할 수 있습니다.")
-                    AirRecordInfoRow("4. AirRec이 발신을 감지합니다.", value: "발신이 감지되면 셀룰러가 꺼지고 통화 녹음이 시작됩니다. 와이파이 상태에서는 실행되지 않습니다.")
-                    AirRecordInfoRow("5. AirRec이 통화 종료를 감지합니다.", value: "통화 종료 기본값은 60분입니다. 아래 시간 설정에서 변경 할 수 있습니다. 통화 종료가 감지되면 셀룰러가 켜지고 통화 녹음이 종료됩니다. 와이파이 상태에서는 실행되지 않습니다.")
-                    AirRecordInfoRow("6. LocalDevVPN 연결을 해제합니다.(선택)", value: "사용자가 직접 단축어를 수정하여 LocalDevVPN 연결 해제를 추가할 수 있습니다. 단축어를 수정하지 않으면 LocalDevVPN은 계속 연결된 상태로 유지됩니다.")
-                }
-                .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
-            }
-            DisclosureGroup("AirRec(수신) 단축어 로직 설명") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("AirRec이 활성화된 상태에서 전화가 오면 통화당 한 번 알림을 보냅니다.")
-                    AirRecordInfoRow("1. 알림 자동화 만들기", value: "단축어에서 ‘알림’ 자동화를 만들고 앱을 AirRec으로 선택하세요. 제목에 ‘수신’이 포함되도록 설정하고 ‘즉시 실행’을 선택하세요.")
-                    AirRecordInfoRow("2. VPN 동작 추가하기", value: "동작으로 ‘Enable LocalDevVPN’을 추가하세요.")
-                }
-                .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
-            }
+            callAutomationGuide
             DisclosureGroup("단축어 종류 설명") {
                 VStack(alignment: .leading, spacing: 12) {
                     AirRecordInfoRow("상태 확인", value: "AirRec이 통화 감시를 준비했는지 확인합니다.")
-                    AirRecordInfoRow("발신", value: "전화를 걸기 시작할 때까지 기다립니다.")
                     AirRecordInfoRow("발신종료", value: "활성 통화가 모두 끝날 때까지 기다립니다.")
                     AirRecordInfoRow("수신종료", value: "수신 자동화에서 활성 통화가 모두 끝날 때까지 기다립니다.")
                 }
@@ -461,26 +422,7 @@ struct AirRecordGlassView: View {
         }
     }
 
-    private var incomingAutomationExampleLink: some View {
-        NavigationLink {
-            AirRecordPage(accent: accent) {
-                AirRecordCard {
-                    AirRecordInfoRow("알림 자동화 만들기", value: "단축어에서 ‘알림’ 자동화를 만들고 AirRec 앱을 선택하세요.")
-                    Divider()
-                    AirRecordInfoRow("제목 필터 설정하기", value: "제목에 ‘수신’이 포함되도록 설정하고 ‘즉시 실행’을 선택하세요.")
-                    Divider()
-                    AirRecordInfoRow("VPN 동작 추가하기", value: "동작으로 ‘Enable LocalDevVPN’을 추가하세요.")
-                }
-            }
-            .navigationTitle("AirRec(수신) 구성 예시")
-            .navigationBarTitleDisplayMode(.inline)
-        } label: {
-            settingsActionLabel("AirRec(수신) 구성 예시", systemImage: "chevron.right", titleColor: accent)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var outgoingNotificationControls: some View {
+    private var callNotificationControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("발신 감지 알림", isOn: Binding(
                 get: { standbyAlert.isOutgoingEnabled },
@@ -488,34 +430,30 @@ struct AirRecordGlassView: View {
             ))
             .font(.headline)
             .disabled(standbyAlert.isRequestingPermission || standby.isLiveContainer)
-            Text("AirRec이 발신을 감지하면 통화당 한 번 알림을 보냅니다.")
-                .font(.footnote).foregroundStyle(.secondary)
-            callNotificationPermissionControls
-            DisclosureGroup("발신 알림으로 자동화하기") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("단축어에서 새 ‘알림’ 자동화를 만들고 AirRec을 선택하세요. 제목에 ‘\(AirRecordStandbyAlert.outgoingNotificationTitle)’가 포함되도록 설정한 뒤 ‘즉시 실행’을 선택하세요.")
-                    Text("Wi-Fi에 연결되어 있으면 LocalDevVPN을 연결하세요.")
-                    Text("Wi-Fi에 연결되지 않았으면 ‘셀룰러 데이터 끄기 → LocalDevVPN 연결 → 발신종료 → 셀룰러 데이터 켜기’를 실행하세요.")
-                    Text("새 자동화가 작동하는 것을 확인한 뒤, 기존 ‘전화 앱이 열릴 때’ 자동화를 끄세요.")
-                }
-                .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
-            }
-            .font(.subheadline)
-        }
-    }
-
-    private var incomingNotificationControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("전화 수신 알림", isOn: Binding(
+            Divider()
+            Toggle("수신 감지 알림", isOn: Binding(
                 get: { standbyAlert.isIncomingEnabled },
                 set: { enabled in Task { await standbyAlert.setIncomingEnabled(enabled) } }
             ))
             .font(.headline)
             .disabled(standbyAlert.isRequestingPermission || standby.isLiveContainer)
-            Text("전화가 오면 ‘\(AirRecordStandbyAlert.incomingNotificationTitle)’ 알림을 보냅니다. 이 알림으로 LocalDevVPN 연결을 자동화할 수 있어요.")
+            Text("AirRec이 발신이나 수신을 감지하면 해당 알림을 통화당 한 번 보냅니다.")
                 .font(.footnote).foregroundStyle(.secondary)
             callNotificationPermissionControls
         }
+    }
+
+    private var callAutomationGuide: some View {
+        DisclosureGroup("AirRec 단축어 자동화란?") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("단축어에서 각 통화 방향에 맞는 ‘알림’ 자동화를 만드세요. 앱은 AirRec을 선택하고 ‘즉시 실행’을 켜세요.")
+                AirRecordInfoRow("발신", value: "제목에 ‘\(AirRecordStandbyAlert.outgoingNotificationTitle)’가 포함되도록 설정하세요. Wi-Fi에 연결된 경우 LocalDevVPN을 연결하세요. Wi-Fi에 연결되지 않은 경우 셀룰러 데이터 끄기 → LocalDevVPN 연결 → 발신종료 → 셀룰러 데이터 켜기 순으로 추가하세요.")
+                AirRecordInfoRow("수신", value: "제목에 ‘\(AirRecordStandbyAlert.incomingNotificationTitle)’가 포함되도록 설정하고 LocalDevVPN 연결 동작을 추가하세요.")
+                AirRecordInfoRow("통화 전 상태 확인", value: "전화 앱을 열 때 AirRec 상태를 확인하려면 ‘상태 확인’을 별도 자동화로 실행하세요.")
+            }
+            .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+        }
+        .font(.subheadline)
     }
 
     @ViewBuilder
@@ -534,25 +472,6 @@ struct AirRecordGlassView: View {
             .font(.footnote).foregroundStyle(.secondary)
     }
 
-    private func shortcutExampleLink(_ title: String, imageName: String) -> some View {
-        NavigationLink {
-            ScrollView {
-                Image(imageName)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 540)
-                    .frame(maxWidth: .infinity)
-                    .padding(8)
-                    .accessibilityLabel("\(title) 단축어 구성 화면")
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-        } label: {
-            settingsActionLabel("\(title) 구성 예시", systemImage: "chevron.right", titleColor: accent)
-        }
-        .buttonStyle(.plain)
-    }
-
     private var callTimingCard: some View {
         AirRecordCard {
             AirRecordHeading("통화 대기 시간 설정", systemImage: "timer", tint: accent)
@@ -568,32 +487,14 @@ struct AirRecordGlassView: View {
             .accessibilityValue("\(monitor.outgoingDelaySeconds)초")
             Text("새로 연결되는 발신 통화에 적용됩니다. 0초로 설정하면 추가 대기 없이 녹음을 준비합니다.")
                 .font(.footnote).foregroundStyle(.secondary)
-            if let destination = outgoingShortcutEditorURL {
-                Divider()
-                shortcutWaitLink("발신 단축어 최대 대기 시간", destination: destination)
-                Text("전화를 걸기 시작할 때까지 기다리는 시간입니다. ‘AirRec(발신)’의 ‘발신’에서 1~180초로 설정할 수 있으며, 기본값은 20초입니다.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Divider()
-                shortcutWaitLink("발신종료 단축어 최대 대기 시간", destination: destination)
-                Text("통화가 끝날 때까지 기다리는 시간입니다. ‘AirRec(발신)’의 ‘발신종료’에서 분 단위로 설정하세요. 기본값은 60분입니다.")
-                    .font(.footnote).foregroundStyle(.secondary)
+            Divider()
+            Link(destination: URL(string: "shortcuts://")!) {
+                settingsActionLabel("발신종료 단축어 최대 대기 시간")
             }
+            .buttonStyle(.plain)
+            Text("발신 알림 자동화에 추가한 ‘발신종료’ 동작에서 분 단위로 설정하세요. 기본값은 60분입니다.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
-    }
-
-    private var outgoingShortcutEditorURL: URL? {
-        var components = URLComponents()
-        components.scheme = "shortcuts"
-        components.host = "open-shortcut"
-        components.queryItems = [URLQueryItem(name: "name", value: "AirRec(발신)")]
-        return components.url
-    }
-
-    private func shortcutWaitLink(_ title: String, destination: URL) -> some View {
-        Link(destination: destination) {
-            settingsActionLabel(title)
-        }
-        .buttonStyle(.plain)
     }
 
     private func settingsActionLabel(_ title: String, systemImage: String = "arrow.up.forward.app",

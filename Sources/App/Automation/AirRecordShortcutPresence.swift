@@ -8,26 +8,17 @@ import Foundation
 final class AirRecordShortcutPresence: ObservableObject {
     static let shared = AirRecordShortcutPresence()
 
-    @Published private(set) var lastActionRunAt: Date?
     @Published private(set) var lastEndActionRunAt: Date?
     @Published private(set) var lastIncomingEndActionRunAt: Date?
 
     private let defaults: UserDefaults
-    private static let actionKey = "AirRecord.shortcuts.outgoing.lastActionRunAt"
     private static let endActionKey = "AirRecord.shortcuts.callEnd.lastActionRunAt"
     private static let incomingEndActionKey = "AirRecord.shortcuts.incomingCallEnd.lastActionRunAt"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        lastActionRunAt = defaults.object(forKey: Self.actionKey) as? Date
         lastEndActionRunAt = defaults.object(forKey: Self.endActionKey) as? Date
         lastIncomingEndActionRunAt = defaults.object(forKey: Self.incomingEndActionKey) as? Date
-    }
-
-    func recordActionRun() {
-        let now = Date()
-        lastActionRunAt = now
-        defaults.set(now, forKey: Self.actionKey)
     }
 
     func recordEndActionRun() {

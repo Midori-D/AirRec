@@ -53,6 +53,8 @@ final class AirRecordStandbyAlert: ObservableObject {
     @Published private(set) var isOutgoingEnabled = UserDefaults.standard.bool(forKey: AirRecordStandbyAlert.outgoingPreferenceKey)
     @Published private(set) var lastIncomingNotificationAt =
         UserDefaults.standard.object(forKey: AirRecordStandbyAlert.lastIncomingNotificationKey) as? Date
+    @Published private(set) var lastOutgoingNotificationAt =
+        UserDefaults.standard.object(forKey: AirRecordStandbyAlert.lastOutgoingNotificationKey) as? Date
     @Published private(set) var isRequestingPermission = false
     @Published private(set) var hasAlertPermission: Bool?
     @Published private(set) var canRequestPermission = false
@@ -61,6 +63,7 @@ final class AirRecordStandbyAlert: ObservableObject {
     private static let incomingPreferenceKey = "AirRecord.incomingAlert.enabled"
     private static let outgoingPreferenceKey = "AirRecord.outgoingAlert.enabled"
     private static let lastIncomingNotificationKey = "AirRecord.incomingAlert.lastNotificationAt"
+    private static let lastOutgoingNotificationKey = "AirRecord.outgoingAlert.lastNotificationAt"
     private static let notificationID = "AirRecord.standbyAlert"
     private static let graceSeconds = 180
     private let center = UNUserNotificationCenter.current()
@@ -146,8 +149,11 @@ final class AirRecordStandbyAlert: ObservableObject {
                                             content: content, trigger: nil)
         do {
             try await center.add(request)
-            if !isOutgoing {
-                let submittedAt = Date()
+            let submittedAt = Date()
+            if isOutgoing {
+                lastOutgoingNotificationAt = submittedAt
+                defaults.set(submittedAt, forKey: Self.lastOutgoingNotificationKey)
+            } else {
                 lastIncomingNotificationAt = submittedAt
                 defaults.set(submittedAt, forKey: Self.lastIncomingNotificationKey)
             }
