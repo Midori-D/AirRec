@@ -201,6 +201,8 @@ struct AirRecordGlassView: View {
             preparationCard
             backgroundCard
             shortcutCard
+            dynamicIslandCard
+            incomingCallDisplayCard
             callTimingCard
             AirRecordVersionLabel(version: version)
                 .font(.footnote)
@@ -368,21 +370,13 @@ struct AirRecordGlassView: View {
             Divider()
             callNotificationControls
             Divider()
-            Link(destination: URL(string: "https://www.icloud.com/shortcuts/17467870cbcd41c3a06912673661a8a4")!) {
-                Label("AirRec(수신) 단축어 추가", systemImage: "plus.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.bordered).controlSize(.large)
+            shortcutInstallLink("AirRec(발신 상태확인) 단축어 추가",
+                                destination: URL(string: "https://www.icloud.com/shortcuts/2eb45eb15f104c14a49f0de632224779")!)
+            shortcutInstallLink("AirRec(발신) 단축어 추가",
+                                destination: URL(string: "https://www.icloud.com/shortcuts/166f86f8c0b34120b3e710631db0bdf8")!)
+            shortcutInstallLink("AirRec(수신) 단축어 추가",
+                                destination: URL(string: "https://www.icloud.com/shortcuts/b62e2b435321485eb338515d669a8776")!)
             shortcutPermissionHint
-            Divider()
-            Button { openAppSettings() } label: {
-                settingsActionLabel("AirRec 단축어 자동화 시 다이내믹 아일랜드 표시 숨기기")
-            }
-            .buttonStyle(.plain)
-            Text("AirRec 단축어 자동화 중 다이내믹 아일랜드 진행 표시가 불편하면 설정에서 꺼 주세요.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Divider()
-            incomingCallDisplaySettings
             Divider()
             Link(destination: URL(string: "shortcuts://")!) {
                 Label("단축어 탭 열기", systemImage: "arrow.up.forward.app")
@@ -404,9 +398,31 @@ struct AirRecordGlassView: View {
         }
     }
 
-    private var incomingCallDisplaySettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func shortcutInstallLink(_ title: String, destination: URL) -> some View {
+        Link(destination: destination) {
+            Label(title, systemImage: "plus.circle")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.bordered).controlSize(.large)
+    }
+
+    private var dynamicIslandCard: some View {
+        AirRecordCard {
+            AirRecordHeading("다이내믹 아일랜드", systemImage: "iphone", tint: accent)
+            Divider()
+            Button { openAppSettings() } label: {
+                settingsActionLabel("단축어 자동화 진행 표시 숨기기")
+            }
+            .buttonStyle(.plain)
+            Text("AirRec 설정에서 ‘실시간 현황’을 끄면 다이내믹 아일랜드에 단축어 진행 상황이 표시되지 않습니다.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var incomingCallDisplayCard: some View {
+        AirRecordCard {
             AirRecordHeading("착신 통화 화면", systemImage: "phone.arrow.down.left", tint: accent)
+            Divider()
             Link(destination: URL(string: "App-prefs:root=Phone&path=INCOMING_CALL_STYLE")!) {
                 settingsActionLabel("착신 통화 설정 열기")
             }
@@ -424,16 +440,9 @@ struct AirRecordGlassView: View {
 
     private var callNotificationControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("발신 감지 알림", isOn: Binding(
-                get: { standbyAlert.isOutgoingEnabled },
-                set: { enabled in Task { await standbyAlert.setOutgoingEnabled(enabled) } }
-            ))
-            .font(.headline)
-            .disabled(standbyAlert.isRequestingPermission || standby.isLiveContainer)
-            Divider()
-            Toggle("수신 감지 알림", isOn: Binding(
-                get: { standbyAlert.isIncomingEnabled },
-                set: { enabled in Task { await standbyAlert.setIncomingEnabled(enabled) } }
+            Toggle("발신·수신 감지 알림", isOn: Binding(
+                get: { standbyAlert.callAlertsEnabled },
+                set: { enabled in Task { await standbyAlert.setCallAlertsEnabled(enabled) } }
             ))
             .font(.headline)
             .disabled(standbyAlert.isRequestingPermission || standby.isLiveContainer)
@@ -446,10 +455,10 @@ struct AirRecordGlassView: View {
     private var callAutomationGuide: some View {
         DisclosureGroup("AirRec 단축어 자동화란?") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("단축어에서 각 통화 방향에 맞는 ‘알림’ 자동화를 만드세요. 앱은 AirRec을 선택하고 ‘즉시 실행’을 켜세요.")
-                AirRecordInfoRow("발신", value: "제목에 ‘\(AirRecordStandbyAlert.outgoingNotificationTitle)’가 포함되도록 설정하세요. Wi-Fi에 연결된 경우 LocalDevVPN을 연결하세요. Wi-Fi에 연결되지 않은 경우 셀룰러 데이터 끄기 → LocalDevVPN 연결 → 발신종료 → 셀룰러 데이터 켜기 순으로 추가하세요.")
-                AirRecordInfoRow("수신", value: "제목에 ‘\(AirRecordStandbyAlert.incomingNotificationTitle)’가 포함되도록 설정하고 LocalDevVPN 연결 동작을 추가하세요.")
-                AirRecordInfoRow("통화 전 상태 확인", value: "전화 앱을 열 때 AirRec 상태를 확인하려면 ‘상태 확인’을 별도 자동화로 실행하세요.")
+                Text("단축어 앱에서 아래 세 가지 자동화를 설정하고 각각 ‘즉시 실행’을 선택하세요.")
+                AirRecordInfoRow("AirRec(발신 상태확인)", value: "‘전화’ 앱이 열릴 때 실행하세요. 전화를 걸기 전에 AirRec이 통화를 감지할 수 있는지 확인합니다.")
+                AirRecordInfoRow("AirRec(발신)", value: "AirRec 앱의 알림 제목에 ‘\(AirRecordStandbyAlert.outgoingNotificationTitle)’가 포함될 때 실행하세요.")
+                AirRecordInfoRow("AirRec(수신)", value: "AirRec 앱의 알림 제목에 ‘\(AirRecordStandbyAlert.incomingNotificationTitle)’가 포함될 때 실행하세요.")
             }
             .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
         }
@@ -468,7 +477,7 @@ struct AirRecordGlassView: View {
     }
 
     private var shortcutPermissionHint: some View {
-        Text("**중요** · 처음 사용하기 전에 아래 **‘단축어 탭 열기’를 누른 뒤 단축어를 직접 한 번 실행**해 필요한 권한을 허용해 주세요.")
+        Text("**중요** · 아래 **‘단축어 탭 열기’를 누르고 추가한 단축어를 각각 한 번씩 실행**해 필요한 권한을 허용해 주세요.")
             .font(.footnote).foregroundStyle(.secondary)
     }
 

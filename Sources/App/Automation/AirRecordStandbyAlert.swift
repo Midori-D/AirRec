@@ -49,8 +49,7 @@ final class AirRecordStandbyAlert: ObservableObject {
     static let outgoingNotificationTitle = "AirRec 발신 감지"
 
     @Published private(set) var isEnabled = UserDefaults.standard.bool(forKey: AirRecordStandbyAlert.preferenceKey)
-    @Published private(set) var isIncomingEnabled = UserDefaults.standard.bool(forKey: AirRecordStandbyAlert.incomingPreferenceKey)
-    @Published private(set) var isOutgoingEnabled = UserDefaults.standard.bool(forKey: AirRecordStandbyAlert.outgoingPreferenceKey)
+    @Published private(set) var callAlertsEnabled = AirRecordStandbyAlert.loadCallAlertsEnabled(from: .standard)
     @Published private(set) var lastIncomingNotificationAt =
         UserDefaults.standard.object(forKey: AirRecordStandbyAlert.lastIncomingNotificationKey) as? Date
     @Published private(set) var lastOutgoingNotificationAt =
@@ -60,8 +59,7 @@ final class AirRecordStandbyAlert: ObservableObject {
     @Published private(set) var canRequestPermission = false
 
     private static let preferenceKey = "AirRecord.standbyAlert.enabled"
-    private static let incomingPreferenceKey = "AirRecord.incomingAlert.enabled"
-    private static let outgoingPreferenceKey = "AirRecord.outgoingAlert.enabled"
+    private static let callAlertsKey = "AirRecord.callAlerts.enabled"
     private static let lastIncomingNotificationKey = "AirRecord.incomingAlert.lastNotificationAt"
     private static let lastOutgoingNotificationKey = "AirRecord.outgoingAlert.lastNotificationAt"
     private static let notificationID = "AirRecord.standbyAlert"
@@ -81,18 +79,20 @@ final class AirRecordStandbyAlert: ObservableObject {
         defaults.set(enabled, forKey: Self.preferenceKey)
     }
 
-    func setIncomingEnabled(_ enabled: Bool) async {
-        guard enabled != isIncomingEnabled, !isRequestingPermission else { return }
-        if enabled, !(await requestPermission()) { return }
-        isIncomingEnabled = enabled
-        defaults.set(enabled, forKey: Self.incomingPreferenceKey)
+    private static func loadCallAlertsEnabled(from defaults: UserDefaults) -> Bool {
+        if let enabled = defaults.object(forKey: callAlertsKey) as? Bool { return enabled }
+        // Preserve active automations when upgrading from separate direction switches.
+        let enabled = defaults.bool(forKey: "AirRecord.incomingAlert.enabled")
+            || defaults.bool(forKey: "AirRecord.outgoingAlert.enabled")
+        defaults.set(enabled, forKey: callAlertsKey)
+        return enabled
     }
 
-    func setOutgoingEnabled(_ enabled: Bool) async {
-        guard enabled != isOutgoingEnabled, !isRequestingPermission else { return }
+    func setCallAlertsEnabled(_ enabled: Bool) async {
+        guard enabled != callAlertsEnabled, !isRequestingPermission else { return }
         if enabled, !(await requestPermission()) { return }
-        isOutgoingEnabled = enabled
-        defaults.set(enabled, forKey: Self.outgoingPreferenceKey)
+        callAlertsEnabled = enabled
+        defaults.set(enabled, forKey: Self.callAlertsKey)
     }
 
     func requestPermission() async -> Bool {
@@ -136,7 +136,7 @@ final class AirRecordStandbyAlert: ObservableObject {
 
     func notifyCall(_ callID: UUID, isOutgoing: Bool) async -> Bool {
         let settings = await center.notificationSettings()
-        guard isOutgoing ? isOutgoingEnabled : isIncomingEnabled, !Task.isCancelled else { return false }
+        guard callAlertsEnabled, !Task.isCancelled else { return false }
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral: break
         default: return false

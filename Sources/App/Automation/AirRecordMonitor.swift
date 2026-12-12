@@ -525,7 +525,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
             failActivation(request: request, message: "설정에서 AirRec의 로컬 네트워크 접근을 허용하세요.")
             return
         case .unreachable:
-            guard standbyAlert.isIncomingEnabled || standbyAlert.isOutgoingEnabled else {
+            guard standbyAlert.callAlertsEnabled else {
                 failActivation(request: request, message: "LocalDevVPN을 연결한 뒤 다시 시작하세요.")
                 return
             }
@@ -689,15 +689,15 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         recordingResults = recordingResults.filter { active.contains($0.key) }
         notifiedCalls.formIntersection(active)
         loggedAXMilestones = loggedAXMilestones.filter { active.contains($0.key) }
-        if isRunning { notifyWaitingCalls(calls, activeCount: active.count) }
+        if isRunning && standbyAlert.callAlertsEnabled {
+            notifyWaitingCalls(calls, activeCount: active.count)
+        }
     }
 
     private func notifyWaitingCalls(_ calls: [AirRecordCallState], activeCount: Int) {
         for call in calls where !call.hasConnected && !call.hasEnded && !call.isOnHold {
-            let enabled = call.isOutgoing
-                ? standbyAlert.isOutgoingEnabled && activeCount == 1
-                : standbyAlert.isIncomingEnabled
-            guard enabled, notifiedCalls.insert(call.id).inserted else { continue }
+            guard !call.isOutgoing || activeCount == 1 else { continue }
+            guard notifiedCalls.insert(call.id).inserted else { continue }
             Task { [weak self] in
                 guard let self, self.isRunning else { return }
                 let submitted = await self.standbyAlert.notifyCall(call.id, isOutgoing: call.isOutgoing)
