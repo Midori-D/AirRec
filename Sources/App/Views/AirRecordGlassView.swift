@@ -374,6 +374,7 @@ struct AirRecordGlassView: View {
                                 destination: URL(string: "https://www.icloud.com/shortcuts/2eb45eb15f104c14a49f0de632224779")!)
             shortcutInstallLink("AirRec(발신) 단축어 추가",
                                 destination: URL(string: "https://www.icloud.com/shortcuts/166f86f8c0b34120b3e710631db0bdf8")!)
+            outgoingRecordingGuide
             shortcutInstallLink("AirRec(수신) 단축어 추가",
                                 destination: URL(string: "https://www.icloud.com/shortcuts/b62e2b435321485eb338515d669a8776")!)
             shortcutPermissionHint
@@ -389,6 +390,7 @@ struct AirRecordGlassView: View {
             DisclosureGroup("단축어 종류 설명") {
                 VStack(alignment: .leading, spacing: 12) {
                     AirRecordInfoRow("상태확인", value: "AirRec이 통화 감시를 준비했는지 확인합니다.")
+                    AirRecordInfoRow("녹음확인", value: "현재 통화에서 녹음 시작을 확인하면 즉시 ‘예’를 반환합니다. 확인 전에 통화가 끝나거나 45초가 지나면 ‘아니요’를 반환합니다.")
                     AirRecordInfoRow("발신종료", value: "활성 통화가 모두 끝날 때까지 기다립니다.")
                     AirRecordInfoRow("수신종료", value: "수신 자동화에서 활성 통화가 모두 끝날 때까지 기다립니다.")
                 }
@@ -404,6 +406,16 @@ struct AirRecordGlassView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.bordered).controlSize(.large)
+    }
+
+    private var outgoingRecordingGuide: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("단축어 앱에서 ‘AirRec(발신)’을 열고 **‘발신종료’를 ‘녹음확인’으로 교체**하세요. Wi-Fi에 연결되지 않았을 때만 아래 순서로 실행하세요.")
+            Text("셀룰러 데이터 끄기 → LocalDevVPN 연결 → 녹음확인 → 셀룰러 데이터 켜기")
+                .fontWeight(.semibold)
+            Text("‘녹음확인’은 최대 45초 동안 기다립니다. 결과가 ‘예’든 ‘아니요’든 데이터를 복구하도록 마지막 동작은 조건 없이 실행하세요.")
+        }
+        .font(.footnote).foregroundStyle(.secondary)
     }
 
     private var dynamicIslandCard: some View {

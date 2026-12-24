@@ -183,18 +183,10 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
     private var workerIsRunning = false
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var preparationID = UUID()
-    private var shortcutPreparation: Task<Bool, Never>?
-    private var shortcutPreparationID: UUID?
     private var nativeGeneration: UInt64?
     private var recordingResults: [UUID: AirRecordRecordingWaitPolicy.NativeResult] = [:]
     private var notifiedCalls: Set<UUID> = []
     private var loggedAXMilestones: [UUID: Set<AirRecordAXMilestone>] = [:]
-    private var recordingWait: Task<String, Never>?
-    private var recordingWaitID: UUID?
-    private var recordingWaitResume: Task<Bool, Never>?
-    private var recordingWaitShortcutID: UUID?
-    private var recordingWaitOwnedGeneration: UUID?
-    private var recordingWaitPreparationResult: Bool?
     private let defaults: UserDefaults
     private static let recentEventsKey = "AirRecord.activity.recentEvents"
     private static let recentEventsLimit = 10
@@ -239,7 +231,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
 
     func start() async {
         activationError = nil
-        if shortcutPreparation != nil || isPreparing {
+        if isPreparing {
             pause(message: "AirRec 연결 재시도")
         }
         isEnabled = true
@@ -290,206 +282,58 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         }
     }
 
-    /// A user-configured Shortcut may rearm this process without switching
-    /// away from Phone. It does not turn a saved OFF preference back on.
-    func resumeFromShortcut(recordingWaitOwner: UUID? = nil) async -> Bool {
-        guard isEnabled, !Task.isCancelled else {
-            if !isEnabled { setStatus(activationError ?? "홈에서 AirRec을 먼저 활성화해 주세요.") }
-            return false
+    /// Capture the call before Shortcuts hands the work to a background task.
+    func beginRecordingWait() -> AirRecordRecordingWaitPolicy? {
+        guard isEnabled, isMonitoringReady, let nativeGeneration,
+              let wait = AirRecordRecordingWaitPolicy(calls: currentCalls(), generation: nativeGeneration) else {
+            recordEvent("녹음확인 · 감시 중인 통화 한 건 필요")
+            return nil
         }
-        let request: UUID
-        let preparation: Task<Bool, Never>
-        if let existing = shortcutPreparation, let id = shortcutPreparationID {
-            request = id
-            preparation = existing
-        } else {
-            request = UUID()
-            let task = Task { @MainActor in
-                guard self.isEnabled, !Task.isCancelled else { return false }
-                // Refresh even a running lease: it may be about to expire.
-                // The same gate/policy retains all prior one-shot reservations.
-                self.pause(message: "단축어로 AirRec 연결 재시도",
-                           preservingShortcutPreparation: true, preservingLocation: true)
-                self.bindRecordingWaitPreparation(shortcut: request)
-                await self.prepare(retryTunnelFor: 8, shortcutOwner: request)
-                return self.isEnabled && self.isRunning && !Task.isCancelled
-            }
-            shortcutPreparationID = request
-            shortcutPreparation = task
-            preparation = task
-        }
-        if let owner = recordingWaitOwner, recordingWaitID == owner {
-            recordingWaitShortcutID = request
-            recordingWaitOwnedGeneration = preparationID
-        }
-        let ready = await withTaskCancellationHandler {
-            await preparation.value
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                guard let self, self.shortcutPreparationID == request else { return }
-                self.pause(message: "단축어 연결 준비 취소 · 활성화 설정 유지")
-            }
-        }
-        if Task.isCancelled, shortcutPreparationID == request {
-            pause(message: "단축어 연결 준비 취소 · 활성화 설정 유지")
-        }
-        if shortcutPreparationID == request {
-            shortcutPreparation = nil
-            shortcutPreparationID = nil
-        }
-        return ready && isEnabled && isRunning && !Task.isCancelled
+        recordEvent("녹음확인 · 최대 45초 대기")
+        return wait
     }
 
-    /// Optional Shortcut step between the user's cellular-data OFF and ON
-    /// actions. Conventional failures are text results so the next step runs.
-    /// This method observes the existing engine; it never presses a button.
-    func waitForRecordingFromShortcut(timeout: TimeInterval = 45) async -> String {
-        let request: UUID
-        let shared: Task<String, Never>
-        if let existing = recordingWait, let id = recordingWaitID {
-            request = id
-            shared = existing
-        } else {
-            guard isEnabled else { return "AirRec이 꺼져 있습니다. 다음 동작에서 셀룰러 데이터를 복구하세요." }
-            guard !Task.isCancelled else { return "녹음 대기를 취소했습니다. 셀룰러 데이터 상태를 확인하세요." }
-            request = UUID()
-            let startedAt = ProcessInfo.processInfo.systemUptime
-            let initialGeneration = preparationID
-            recordingWaitID = request
-            recordingWaitOwnedGeneration = initialGeneration
-            recordingWaitShortcutID = nil
-            recordingWaitPreparationResult = nil
-            let task = Task { @MainActor in
-                await self.runRecordingWait(request: request, startedAt: startedAt,
-                                            timeout: timeout, initialGeneration: initialGeneration)
-            }
-            recordingWait = task
-            shared = task
-        }
-        let result = await withTaskCancellationHandler {
-            await shared.value
-        } onCancel: {
-            Task { @MainActor [weak self] in self?.cancelRecordingWait(request: request) }
-        }
-        if Task.isCancelled { cancelRecordingWait(request: request) }
-        if recordingWaitID == request {
-            recordingWait = nil
-            recordingWaitID = nil
-            recordingWaitResume = nil
-            recordingWaitShortcutID = nil
-            recordingWaitOwnedGeneration = nil
-            recordingWaitPreparationResult = nil
-        }
-        return result
-    }
-
-    private func runRecordingWait(request: UUID, startedAt: TimeInterval,
-                                  timeout: TimeInterval, initialGeneration: UUID) async -> String {
-        var policy = AirRecordRecordingWaitPolicy(startedAt: startedAt, timeout: timeout,
-                                                 initialGeneration: initialGeneration)
-        let resume = Task { @MainActor in
-            guard self.recordingWaitID == request, self.preparationID == initialGeneration,
-                  self.isEnabled, !Task.isCancelled else { return false }
-            let ready = await self.resumeFromShortcut(recordingWaitOwner: request)
-            if self.recordingWaitID == request { self.recordingWaitPreparationResult = ready }
-            return ready
-        }
-        recordingWaitResume = resume
-        while recordingWaitID == request {
-            let calls = currentCalls()
-            updateCalls()
-            let result = policy.callID.flatMap { recordingResults[$0] }
-            let decision = policy.decision(
-                now: ProcessInfo.processInfo.systemUptime, calls: calls, enabled: isEnabled,
-                currentGeneration: preparationID,
-                ownedGeneration: recordingWaitOwnedGeneration ?? initialGeneration,
-                preparationResult: recordingWaitPreparationResult, nativeResult: result,
-                currentNativeGeneration: nativeGeneration, nativeWorkInFlight: workerIsRunning,
-                cancelled: Task.isCancelled)
-            if case .finished(let outcome) = decision {
-                return finishRecordingWait(outcome, request: request)
-            }
-            do { try await Task.sleep(nanoseconds: 150_000_000) }
-            catch { return finishRecordingWait(.cancelled, request: request) }
-        }
-        resume.cancel()
-        return "녹음 대기가 다른 요청으로 바뀌었습니다. 셀룰러 데이터 상태를 확인하세요."
-    }
-
-    private func bindRecordingWaitPreparation(shortcut request: UUID) {
-        guard recordingWaitID != nil, recordingWaitShortcutID == request,
-              shortcutPreparationID == request else { return }
-        recordingWaitOwnedGeneration = preparationID
-    }
-
-    private func pauseRecordingWaitGeneration(request: UUID, message: String) {
-        guard recordingWaitID == request, let owned = recordingWaitOwnedGeneration,
-              owned == preparationID else { return }
-        // pause invalidates the gate synchronously before the Shortcut returns
-        // and the user's next action restores cellular data.
-        pause(message: message, preservingLocation: true)
-    }
-
-    private func cancelRecordingWait(request: UUID) {
-        guard recordingWaitID == request else { return }
-        recordingWait?.cancel()
-        pauseRecordingWaitGeneration(request: request,
-                                     message: "단축어 녹음 대기 취소 · 활성화 설정 유지")
-        recordingWaitResume?.cancel()
-    }
-
-    private func finishRecordingWait(_ outcome: AirRecordRecordingWaitPolicy.Result, request: UUID) -> String {
-        switch outcome {
-        case .native:
-            break
-        case .stopped, .superseded:
-            break // A new generation belongs to a different user action.
-        default:
-            pauseRecordingWaitGeneration(request: request,
-                                         message: "단축어 녹음 대기 종료 · 활성화 설정 유지")
-        }
-        recordingWaitResume?.cancel()
-        let message: String
-        switch outcome {
-        case .native(let result, let reused):
-            if reused {
+    /// Each invocation is an independent observer. Completion and cancellation
+    /// never restart the monitor or interrupt the next call.
+    func waitForRecordingFromShortcut(_ wait: AirRecordRecordingWaitPolicy,
+                                      onProgress: (Int64) -> Void) async -> Bool {
+        while true {
+            let now = ContinuousClock.now
+            let result = wait.result(
+                now: now, calls: currentCalls(),
+                currentGeneration: isMonitoringReady ? nativeGeneration : nil,
+                nativeResult: recordingResults[wait.callID],
+                nativeWorkInFlight: workerIsRunning, cancelled: Task.isCancelled)
+            if let result {
                 switch result {
-                case .confirmed, .alreadyRecording:
-                    message = "이 통화의 녹음 시작 처리는 이미 끝났습니다. 실제 타이머를 확인하세요."
-                case .submittedUnconfirmed:
-                    message = "이 통화의 녹음 요청은 이미 전달됐지만 실제 시작은 미확인입니다. 타이머를 확인하세요."
-                case .failedAfterReservation:
-                    message = "이 통화의 이전 시작 요청 결과를 확인하지 못했습니다. 다시 누르지 않았습니다."
+                case .confirmed: recordEvent("녹음확인 · 녹음 시작 확인됨")
+                case .unconfirmed: recordEvent("녹음확인 · 녹음 시작 미확인")
+                case .timedOut: recordEvent("녹음확인 · 45초 경과")
+                case .callEnded: recordEvent("녹음확인 · 통화 종료")
+                case .callChanged, .multipleCalls: recordEvent("녹음확인 · 통화 변경")
+                case .stopped, .superseded: recordEvent("녹음확인 · 감시 중단 또는 재시작")
+                case .cancelled: recordEvent("녹음확인 · 대기 취소")
                 }
-            } else {
-                switch result {
-                case .confirmed: message = "기본 전화 화면의 녹음 중 표식을 확인했습니다."
-                case .alreadyRecording: message = "기본 전화 화면이 이미 녹음 중임을 확인했습니다."
-                case .submittedUnconfirmed: message = "녹음 요청은 전달됐지만 실제 시작은 미확인입니다. 타이머를 확인하세요."
-                case .failedAfterReservation: message = "녹음 시작 요청의 결과를 확인하지 못했습니다. 다시 누르지 않았습니다."
-                }
+                return result == .confirmed
             }
-        case .stopped: message = "AirRec이 중지되어 녹음 대기를 끝냈습니다."
-        case .superseded: message = "새 준비 요청이 시작되어 이전 녹음 대기를 끝냈습니다."
-        case .cancelled: message = "녹음 대기를 취소했습니다."
-        case .timedOut: message = "녹음 대기 시간이 끝났습니다. 현재 감시의 추가 입력을 중지했습니다."
-        case .invalidClock: message = "대기 시간을 확인할 수 없어 현재 감시의 추가 입력을 중지했습니다."
-        case .callEnded: message = "대상 통화가 종료되어 녹음 대기를 끝냈습니다."
-        case .callChanged: message = "대상 통화가 바뀌어 녹음 대기를 끝냈습니다."
-        case .multipleCalls: message = "활성 통화가 여럿이어서 녹음 대기를 끝냈습니다."
-        case .preparationFailed: message = "AirRec 연결 준비가 완료되지 않아 녹음 대기를 끝냈습니다."
+
+            onProgress(wait.startedAt.duration(to: now).components.seconds)
+            let nextCheck = min(now.advanced(by: .milliseconds(200)), wait.deadline)
+            do {
+                try await Task.sleep(until: nextCheck, clock: .continuous)
+            } catch {
+                recordEvent("녹음확인 · 대기 취소")
+                return false
+            }
         }
-        recordEvent("단축어 대기: " + message)
-        return message + " 다음 동작에서 셀룰러 데이터를 복구하고 상태를 확인하세요."
     }
 
-    private func prepare(retryTunnelFor: TimeInterval = 8, shortcutOwner: UUID? = nil) async {
+    private func prepare(retryTunnelFor: TimeInterval = 8) async {
         guard isEnabled, !isRunning, !isPreparing else { return }
         activationError = nil
         isPreparing = true
         let request = UUID()
         preparationID = request
-        if let shortcutOwner { bindRecordingWaitPreparation(shortcut: shortcutOwner) }
         defer {
             // A canceled foreground task must release preparation and location
             // support, without allowing an old task to stop a newer request.
@@ -600,21 +444,10 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         isEnabled = false
         defaults.set(false, forKey: Self.enabledKey)
         activationError = message
-        // Invalidate input and preparation before cancelling their tasks. A
-        // late Shortcut cancellation cannot match or stop a later activation.
         pause(message: message)
     }
 
-    private func pause(message: String, preservingShortcutPreparation: Bool = false,
-                       preservingLocation: Bool = false) {
-        if !preservingShortcutPreparation {
-            // Revoke the ID before cancellation: an old cancellation handler
-            // must never match and pause a later manual or foreground run.
-            let previous = shortcutPreparation
-            shortcutPreparation = nil
-            shortcutPreparationID = nil
-            previous?.cancel()
-        }
+    private func pause(message: String) {
         preparationID = UUID()
         gate.stop() // Invalidates worker callbacks before touching UI/task state.
         nativeGeneration = nil
@@ -626,7 +459,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         standbyTimer = nil
         observer.setDelegate(nil, queue: nil)
         endBackgroundLease()
-        if !preservingLocation { standby.stop() }
+        standby.stop()
         setStatus(message)
         // Never join a blocking network worker on the main actor. Its callbacks
         // now refuse input, and the client's bounded operation closes normally.
@@ -728,7 +561,10 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
                 return
             }
             inspect(inspection)
-        case .expired:
+        case .expired(let callID):
+            if let nativeGeneration {
+                recordingResults[callID] = .init(outcome: .expired, generation: nativeGeneration)
+            }
             setStatus("녹음 준비 시간 초과 · 이번 통화 재시도 없음")
         case .multipleCalls:
             setStatus("활성 통화가 여러 건 · 자동 녹음 건너뜀")

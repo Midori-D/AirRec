@@ -39,6 +39,44 @@ private final class AirRecordIntentTask: @unchecked Sendable {
     }
 }
 
+struct WaitForAirRecordRecordingIntent: LongRunningIntent, CancellableIntent {
+    static var title: LocalizedStringResource = "녹음확인"
+    static var description: IntentDescription = "현재 통화에서 녹음 시작을 확인하면 즉시 ‘예’를 반환합니다. 확인할 수 없거나 통화가 끝나거나 45초가 지나면 ‘아니요’를 반환합니다. 데이터 복구가 필요하면 다음에 ‘셀룰러 데이터 켜기’를 조건 없이 연결하세요."
+    static var supportedModes: IntentModes { [.background] }
+    static var allowedExecutionTargets: IntentExecutionTargets { [.main] }
+
+    @MainActor
+    func perform() async -> some IntentResult & ReturnsValue<Bool> {
+        return .result(value: await checkRecording())
+    }
+
+    @MainActor
+    private func checkRecording() async -> Bool {
+        let monitor = AirRecordMonitor.shared
+        guard !Task.isCancelled, let wait = monitor.beginRecordingWait() else {
+            return false
+        }
+        let displayProgress = progress
+        displayProgress.totalUnitCount = AirRecordRecordingWaitPolicy.timeoutSeconds
+        displayProgress.localizedDescription = "녹음확인"
+        displayProgress.localizedAdditionalDescription = "녹음 시작을 기다리는 중"
+        let confirmed: Bool
+        do {
+            confirmed = try await runBackgroundWait {
+                await monitor.waitForRecordingFromShortcut(wait) { elapsed in
+                    displayProgress.completedUnitCount = elapsed
+                }
+            }
+        } catch {
+            airRecordLog("녹음확인 단축어 대기 중단")
+            confirmed = false
+        }
+        displayProgress.localizedAdditionalDescription = confirmed ? "녹음 시작 확인됨" : "녹음 시작 미확인"
+        if confirmed { displayProgress.completedUnitCount = displayProgress.totalUnitCount }
+        return confirmed
+    }
+}
+
 /// Observes completion; never hangs up or changes cellular data itself.
 struct WaitForAirRecordCallEndIntent: LongRunningIntent, CancellableIntent {
     static var title: LocalizedStringResource = "발신종료"
@@ -146,6 +184,12 @@ struct CheckAirRecordStatusIntent: AppIntent {
 
 struct AirRecordShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: WaitForAirRecordRecordingIntent(),
+            phrases: ["\(.applicationName) 녹음확인"],
+            shortTitle: "녹음확인",
+            systemImageName: "waveform.circle"
+        )
         AppShortcut(
             intent: WaitForAirRecordCallEndIntent(),
             phrases: ["\(.applicationName) 발신종료"],
