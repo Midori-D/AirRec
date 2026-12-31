@@ -19,20 +19,24 @@ struct AirRecordRecordingWaitPolicy: Sendable {
         case notReady, noSingleCall, interrupted
     }
 
-    static let timeoutSeconds: Int64 = 60
+    static let defaultTimeoutSeconds: Int = 60
+    static let maximumTimeoutSeconds: Int = 300
+    let timeoutSeconds: Int
     let startedAt: ContinuousClock.Instant
     let deadline: ContinuousClock.Instant
     let callID: UUID
     private let generation: UInt64
 
     init?(calls: [AirRecordCallState], generation: UInt64,
+          timeoutSeconds: Int = Self.defaultTimeoutSeconds,
           startedAt: ContinuousClock.Instant = .now) {
         let active = calls.filter { !$0.hasEnded }
         guard active.count == 1, let call = active.first else { return nil }
         self.callID = call.id
         self.generation = generation
+        self.timeoutSeconds = min(max(1, timeoutSeconds), Self.maximumTimeoutSeconds)
         self.startedAt = startedAt
-        deadline = startedAt.advanced(by: .seconds(Self.timeoutSeconds))
+        deadline = startedAt.advanced(by: .seconds(self.timeoutSeconds))
     }
 
     /// nil means the same call is still waiting for a definitive result.

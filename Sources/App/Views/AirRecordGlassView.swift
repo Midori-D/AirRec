@@ -105,6 +105,8 @@ struct AirRecordGlassView: View {
             AirRecordShortcutStatusView(accent: accent, kind: .incoming(standbyAlert.lastIncomingNotificationAt))
             AirRecordShortcutStatusView(accent: accent, kind: .recording(shortcutPresence.lastRecordingCheck))
             AirRecordShortcutStatusView(accent: accent, kind: .incomingEnd(shortcutPresence.lastIncomingEndActionRunAt))
+            AirRecordPlannedFeatureView(title: "WireGuard 선택 지원", systemImage: "network", accent: accent,
+                                        status: "구현 예정")
             AirRecordPlannedFeatureView(title: "AirRec 메모 이름 수정", systemImage: "note.text", accent: accent)
             AirRecordPlannedFeatureView(title: "AirBeep (통화 녹음 고지 제거)", systemImage: "speaker.slash", accent: accent)
             AirRecordPlannedFeatureView(title: "AirBeep2 (통화 녹음 카운트다운 제거)", systemImage: "timer", accent: accent)
@@ -128,6 +130,15 @@ struct AirRecordGlassView: View {
                     .accessibilityAddTraits(.isHeader)
                 AirRecordVersionLabel(version: version)
                     .font(.subheadline)
+                NavigationLink {
+                    AirRecordUpdateHistoryView(accent: accent)
+                } label: {
+                    Label("업데이트 내역", systemImage: "clock.arrow.circlepath")
+                        .font(.footnote.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -375,9 +386,23 @@ struct AirRecordGlassView: View {
             Divider()
             shortcutInstallLink("AirRec(발신 상태확인) 단축어 추가",
                                 destination: URL(string: "https://www.icloud.com/shortcuts/2eb45eb15f104c14a49f0de632224779")!)
+            shortcutExampleLink(
+                "AirRec(발신 상태확인) 구성 예시",
+                image: "AirRecOutgoingStatusShortcutExample",
+                description: "전화 앱이 열릴 때 AirRec의 상태확인 동작을 실행합니다."
+            ) {
+                Text("**‘전화’ 앱이 열릴 때**를 선택하고 AirRec의 **‘상태확인’** 동작을 추가하세요.")
+            }
             shortcutInstallLink("AirRec(발신) 단축어 추가",
                                 destination: URL(string: "https://www.icloud.com/shortcuts/9678bdbf7ea746fca0d3e3d037153317")!)
-            outgoingShortcutExampleLink
+            shortcutExampleLink(
+                "AirRec(발신) 구성 예시",
+                image: "AirRecOutgoingShortcutExample",
+                description: "AirRec 발신 감지 알림을 받으면 LocalDevVPN을 연결하고 Wi-Fi 이름을 가져옵니다. Wi-Fi 이름이 없으면 셀룰러 데이터를 끕니다. 녹음확인을 실행한 뒤 처음에 Wi-Fi 이름이 없었다면 셀룰러 데이터를 다시 켭니다. 마지막으로 LocalDevVPN 연결을 해제합니다."
+            ) {
+                Text("두 조건문 모두 처음 가져온 Wi-Fi 이름을 선택하고 **‘값을 가지고 있지 않음’**으로 설정하세요.")
+                Text("‘LocalDevVPN 연결 해제’는 마지막 ‘조건문 종료’ 아래에 두세요.")
+            }
             shortcutInstallLink("AirRec(수신) 단축어 추가",
                                 destination: URL(string: "https://www.icloud.com/shortcuts/b62e2b435321485eb338515d669a8776")!)
             shortcutPermissionHint
@@ -393,8 +418,8 @@ struct AirRecordGlassView: View {
             DisclosureGroup("단축어 종류 설명") {
                 VStack(alignment: .leading, spacing: 12) {
                     AirRecordInfoRow("상태확인", value: "AirRec이 통화 감시를 준비했는지 확인합니다.")
-                    AirRecordInfoRow("녹음확인", value: "현재 통화에서 녹음 시작을 확인하면 즉시 ‘예’를 반환합니다. 확인 전에 통화가 끝나거나 \(AirRecordRecordingWaitPolicy.timeoutSeconds)초가 지나면 ‘아니요’를 반환합니다.")
-                    AirRecordInfoRow("수신종료", value: "수신 자동화에서 활성 통화가 모두 끝날 때까지 기다립니다.")
+                    AirRecordInfoRow("녹음확인", value: "단축어에서 최대 대기 시간을 1~\(AirRecordRecordingWaitPolicy.maximumTimeoutSeconds)초로 직접 입력할 수 있습니다. 기본값은 \(AirRecordRecordingWaitPolicy.defaultTimeoutSeconds)초입니다. 녹음 시작을 확인하면 즉시 ‘예’를, 확인 전에 통화가 끝나거나 대기 시간이 지나면 ‘아니요’를 반환합니다.")
+                    AirRecordInfoRow("통화종료", value: "발신·수신 통화가 모두 끝날 때까지 기다립니다. 전화를 직접 끊지는 않습니다.")
                 }
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
             }
@@ -410,30 +435,30 @@ struct AirRecordGlassView: View {
         .buttonStyle(.bordered).controlSize(.large)
     }
 
-    private var outgoingShortcutExampleLink: some View {
+    private func shortcutExampleLink<Guide: View>(
+        _ title: String, image: String, description: String,
+        @ViewBuilder guide: @escaping () -> Guide
+    ) -> some View {
         NavigationLink {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("두 조건문 모두 처음 가져온 Wi-Fi 이름을 선택하고 **‘값을 가지고 있지 않음’**으로 설정하세요.")
-                        Text("‘LocalDevVPN 연결 해제’는 마지막 ‘조건문 종료’ 아래에 두세요.")
-                    }
-                    .font(.subheadline)
-                    .padding(.horizontal, 12)
-                    Image("AirRecOutgoingShortcutExample")
+                    VStack(alignment: .leading, spacing: 8, content: guide)
+                        .font(.subheadline)
+                        .padding(.horizontal, 12)
+                    Image(image)
                         .resizable()
                         .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityLabel("AirRec 발신 감지 알림을 받으면 LocalDevVPN을 연결하고 Wi-Fi 이름을 가져옵니다. Wi-Fi 이름이 없으면 셀룰러 데이터를 끕니다. 녹음확인을 실행한 뒤 처음에 Wi-Fi 이름이 없었다면 셀룰러 데이터를 다시 켭니다. 마지막으로 LocalDevVPN 연결을 해제합니다.")
+                        .accessibilityLabel(Text(verbatim: description))
                 }
                 .frame(maxWidth: 540)
                 .frame(maxWidth: .infinity)
                 .padding(8)
             }
-            .navigationTitle("AirRec(발신) 구성 예시")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
         } label: {
-            settingsActionLabel("AirRec(발신) 구성 예시", systemImage: "chevron.right", titleColor: accent)
+            settingsActionLabel(title, systemImage: "chevron.right", titleColor: accent)
         }
         .buttonStyle(.plain)
     }
@@ -497,7 +522,10 @@ struct AirRecordGlassView: View {
 
     private var shortcutPermissionHint: some View {
         Text("**중요** · 아래 **‘단축어 탭 열기’를 누르고 추가한 단축어를 각각 한 번씩 실행**해 필요한 권한을 허용해 주세요.")
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.footnote)
+            .foregroundStyle(colorScheme == .dark ? Color(red: 1, green: 0.46, blue: 0.45)
+                             : Color(red: 0.73, green: 0.09, blue: 0.10))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var callTimingCard: some View {

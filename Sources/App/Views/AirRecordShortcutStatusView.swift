@@ -20,7 +20,7 @@ struct AirRecordShortcutStatusView: View {
         case .outgoing: return "AirRec 발신 자동화"
         case .incoming: return "AirRec 수신 자동화"
         case .recording: return "AirRec 녹음확인"
-        case .incomingEnd: return "AirRec 수신종료 자동화 (선택)"
+        case .incomingEnd: return "AirRec 통화종료 자동화 (선택)"
         }
     }
 

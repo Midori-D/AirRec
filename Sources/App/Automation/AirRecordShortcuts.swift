@@ -41,9 +41,13 @@ private final class AirRecordIntentTask<Value: Sendable>: @unchecked Sendable {
 
 struct WaitForAirRecordRecordingIntent: LongRunningIntent, CancellableIntent {
     static var title: LocalizedStringResource = "녹음확인"
-    static var description: IntentDescription = "현재 통화에서 녹음 시작을 최대 60초 동안 기다립니다. 녹음이 확인되면 즉시 ‘예’를 반환합니다. 확인 전에 통화가 끝나거나 시간이 초과되면 ‘아니요’를 반환합니다. 데이터를 복구하려면 다음 동작으로 ‘셀룰러 데이터 켜기’를 조건 없이 연결하세요."
+    static var description: IntentDescription = "현재 통화에서 녹음 시작을 기다립니다. 최대 대기 시간은 기본 60초이며 1~300초로 설정할 수 있습니다. 녹음 시작을 확인하면 즉시 ‘예’를 반환합니다. 확인 전에 통화가 끝나거나 시간이 초과되면 ‘아니요’를 반환합니다. 셀룰러 데이터를 껐다면 결과와 관계없이 다시 켜도록 설정하세요."
     static var supportedModes: IntentModes { [.background] }
     static var allowedExecutionTargets: IntentExecutionTargets { [.main] }
+
+    @Parameter(title: "최대 대기 시간(초)", default: 60, controlStyle: .field,
+               inclusiveRange: (lowerBound: 1, upperBound: 300))
+    var waitSeconds: Int
 
     @MainActor
     func perform() async -> some IntentResult & ReturnsValue<Bool> {
@@ -60,16 +64,19 @@ struct WaitForAirRecordRecordingIntent: LongRunningIntent, CancellableIntent {
         let monitor = AirRecordMonitor.shared
         guard !Task.isCancelled else { return .cancelled }
         guard monitor.isEnabled, monitor.isMonitoringReady else { return .notReady }
-        guard let wait = monitor.beginRecordingWait() else { return .noSingleCall }
+        guard let wait = monitor.beginRecordingWait(timeoutSeconds: waitSeconds) else { return .noSingleCall }
         let displayProgress = progress
-        displayProgress.totalUnitCount = AirRecordRecordingWaitPolicy.timeoutSeconds
+        displayProgress.totalUnitCount = Int64(wait.timeoutSeconds)
+        displayProgress.completedUnitCount = 0
         displayProgress.localizedDescription = "녹음확인"
-        displayProgress.localizedAdditionalDescription = "녹음 시작을 기다리는 중"
+        displayProgress.localizedAdditionalDescription = "녹음 시작 대기 · 최대 \(wait.timeoutSeconds)초"
         let result: AirRecordRecordingWaitPolicy.Result
         do {
             result = try await runBackgroundWait(cancelled: AirRecordRecordingWaitPolicy.Result.cancelled) {
                 await monitor.waitForRecordingFromShortcut(wait) { elapsed in
+                    guard displayProgress.completedUnitCount != elapsed else { return }
                     displayProgress.completedUnitCount = elapsed
+                    displayProgress.localizedAdditionalDescription = "경과 \(elapsed)초 · 최대 \(wait.timeoutSeconds)초 대기"
                 }
             }
         } catch {
@@ -84,8 +91,8 @@ struct WaitForAirRecordRecordingIntent: LongRunningIntent, CancellableIntent {
 
 /// Observes completion; never hangs up or changes cellular data itself.
 struct WaitForAirRecordIncomingCallEndIntent: LongRunningIntent, CancellableIntent {
-    static var title: LocalizedStringResource = "수신종료"
-    static var description: IntentDescription = "수신 자동화에서 사용합니다. 진행 중인 모든 통화가 끝나면 참을 반환하고, 시간 초과 또는 중단 시 거짓을 반환합니다. 통화가 없으면 즉시 참을 반환합니다. 기본 대기 시간은 60분이며 최대 180분까지 설정할 수 있습니다."
+    static var title: LocalizedStringResource = "통화종료"
+    static var description: IntentDescription = "발신과 수신 모두에서 통화가 끝날 때까지 기다립니다. 직접 전화를 끊지는 않습니다. 진행 중인 통화가 모두 끝나거나 통화가 없으면 ‘예’, 시간 초과 또는 중단 시 ‘아니요’를 반환합니다. 기본 대기 시간은 60분이며 최대 180분까지 설정할 수 있습니다."
     static var supportedModes: IntentModes { [.background] }
     static var allowedExecutionTargets: IntentExecutionTargets { [.main] }
 
@@ -95,7 +102,7 @@ struct WaitForAirRecordIncomingCallEndIntent: LongRunningIntent, CancellableInte
     @MainActor
     func perform() async -> some IntentResult & ReturnsValue<Bool> {
         AirRecordShortcutPresence.shared.recordIncomingEndActionRun()
-        return .result(value: await waitForCallEnd(minutes: waitMinutes, actionTitle: "수신종료"))
+        return .result(value: await waitForCallEnd(minutes: waitMinutes, actionTitle: "통화종료"))
     }
 }
 
@@ -183,8 +190,8 @@ struct AirRecordShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: WaitForAirRecordIncomingCallEndIntent(),
-            phrases: ["\(.applicationName) 수신종료"],
-            shortTitle: "수신종료",
+            phrases: ["\(.applicationName) 통화종료"],
+            shortTitle: "통화종료",
             systemImageName: "phone.down"
         )
         AppShortcut(

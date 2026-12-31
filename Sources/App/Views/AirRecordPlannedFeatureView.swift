@@ -7,6 +7,7 @@ struct AirRecordPlannedFeatureView: View {
     let title: String
     let systemImage: String
     let accent: Color
+    var status: String = "구현 중..."
 
     var body: some View {
         AirRecordCard {
@@ -20,7 +21,7 @@ struct AirRecordPlannedFeatureView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.headline)
-            Label("구현 중...", systemImage: "clock")
+            Label(status, systemImage: "clock")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

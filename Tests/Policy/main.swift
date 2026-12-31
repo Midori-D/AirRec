@@ -159,6 +159,7 @@ do {
     check(AirRecordPolicy.clampedOutgoingDelaySeconds(11) == 10, "delay cannot exceed ten seconds")
 }
 
+// 너무 많다... 아래는 시간날때 분석
 do {
     var policy = AirRecordPolicy()
     check(policy.decision(calls: [call(held: true)], enabled: true, now: 0) == .held,
@@ -613,14 +614,16 @@ do {
     check(Wait(calls: [active, call(secondID)], generation: 7) == nil, "avoid ambiguous calls")
     let wait = Wait(calls: [call(secondID, ended: true), dialing], generation: 7, startedAt: start)!
     check(wait.callID == firstID, "bind to the only live call")
-    check(wait.deadline == start.advanced(by: .seconds(60)), "fixed 60 second limit")
+    check(wait.timeoutSeconds == 60 && wait.deadline == start.advanced(by: .seconds(60)),
+          "the recording wait defaults to 60 seconds")
 
     func observe(_ outcome: Wait.NativeOutcome? = nil, after elapsed: Duration = .zero,
                  calls: [AirRecordCallState] = [call(outgoing: true)], generation: UInt64? = 7,
-                 resultGeneration: UInt64 = 7, busy: Bool = false, cancelled: Bool = false) -> Wait.Result? {
-        wait.result(now: start.advanced(by: elapsed), calls: calls, currentGeneration: generation,
-                    nativeResult: outcome.map { Wait.NativeResult(outcome: $0, generation: resultGeneration) },
-                    nativeWorkInFlight: busy, cancelled: cancelled)
+                 resultGeneration: UInt64 = 7, busy: Bool = false, cancelled: Bool = false,
+                 policy: Wait = wait) -> Wait.Result? {
+        policy.result(now: start.advanced(by: elapsed), calls: calls, currentGeneration: generation,
+                      nativeResult: outcome.map { Wait.NativeResult(outcome: $0, generation: resultGeneration) },
+                      nativeWorkInFlight: busy, cancelled: cancelled)
     }
     check(observe(calls: [dialing]) == nil, "dialing is not confirmation")
     check(observe() == nil, "connected alone is not confirmation")
@@ -645,6 +648,25 @@ do {
     check(observe(.confirmed, after: .milliseconds(59_999)) == .confirmed, "just before deadline")
     check(observe(after: .seconds(60)) == .timedOut, "return false at deadline")
     check(observe(.confirmed, after: .seconds(61)) == .timedOut, "late result after suspension")
+
+    for (requested, expected) in [(Int.min, 1), (0, 1), (1, 1), (120, 120),
+                                  (300, 300), (301, 300), (Int.max, 300)] {
+        let custom = Wait(calls: [dialing], generation: 7, timeoutSeconds: requested, startedAt: start)!
+        let limit = Duration.seconds(expected)
+        check(custom.timeoutSeconds == expected && custom.deadline == start.advanced(by: limit),
+              "a \(requested)-second request uses a \(expected)-second deadline")
+        check(observe(after: limit - .milliseconds(1), policy: custom) == nil,
+              "a pending recording can wait until just before the \(expected)-second deadline")
+        check(observe(.confirmed, after: limit, policy: custom) == .timedOut,
+              "confirmation exactly at the \(expected)-second deadline is too late")
+    }
+    let extended = Wait(calls: [dialing], generation: 7, timeoutSeconds: 120, startedAt: start)!
+    check(observe(.confirmed, after: .seconds(65), policy: extended) == .confirmed,
+          "confirmation after the default limit finishes a longer wait immediately")
+    check(observe(after: .seconds(65), calls: [ended], policy: extended) == .callEnded,
+          "hangup ends a custom wait immediately")
+    check(observe(after: .seconds(65), cancelled: true, policy: extended) == .cancelled,
+          "cancellation ends a custom wait immediately")
     let next = Wait(calls: [call(secondID)], generation: 7, startedAt: wait.deadline)!
     check(next.callID == secondID && next.deadline == start.advanced(by: .seconds(120)),
           "the next call gets a fresh wait without restarting monitoring")

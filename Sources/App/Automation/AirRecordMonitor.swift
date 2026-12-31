@@ -299,12 +299,13 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
     }
 
     /// Capture the call before Shortcuts hands the work to a background task.
-    func beginRecordingWait() -> AirRecordRecordingWaitPolicy? {
+    func beginRecordingWait(timeoutSeconds: Int) -> AirRecordRecordingWaitPolicy? {
         guard isEnabled, isMonitoringReady, let nativeGeneration,
-              let wait = AirRecordRecordingWaitPolicy(calls: currentCalls(), generation: nativeGeneration) else {
+              let wait = AirRecordRecordingWaitPolicy(calls: currentCalls(), generation: nativeGeneration,
+                                                      timeoutSeconds: timeoutSeconds) else {
             return nil
         }
-        recordEvent("녹음확인 · 최대 \(AirRecordRecordingWaitPolicy.timeoutSeconds)초 대기")
+        recordEvent("녹음확인 · 최대 \(wait.timeoutSeconds)초 대기")
         return wait
     }
 
