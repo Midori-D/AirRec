@@ -5,61 +5,77 @@ import Foundation
 
 @MainActor
 struct AirRecordShortcutStatusView: View {
-    enum Kind { case outgoing, end, incoming, incomingEnd }
+    enum Kind {
+        case outgoing(Date?)
+        case incoming(Date?)
+        case recording(AirRecordRecordingCheck?)
+        case incomingEnd(Date?)
+    }
 
     let accent: Color
-    var kind: Kind = .outgoing
-    var notificationAt: Date? = nil
-    @StateObject private var presence = AirRecordShortcutPresence.shared
-
-    private var lastEventAt: Date? {
-        switch kind {
-        case .outgoing, .incoming: return notificationAt
-        case .end: return presence.lastEndActionRunAt
-        case .incomingEnd: return presence.lastIncomingEndActionRunAt
-        }
-    }
-
-    private var notificationDirection: String? {
-        switch kind {
-        case .outgoing: return "발신"
-        case .incoming: return "수신"
-        case .end, .incomingEnd: return nil
-        }
-    }
+    let kind: Kind
 
     private var title: String {
         switch kind {
         case .outgoing: return "AirRec 발신 자동화"
-        case .end: return "AirRec 발신종료 자동화"
         case .incoming: return "AirRec 수신 자동화"
-        case .incomingEnd: return "AirRec 수신종료 자동화"
+        case .recording: return "AirRec 녹음확인"
+        case .incomingEnd: return "AirRec 수신종료 자동화 (선택)"
         }
     }
 
     private var systemImage: String {
         switch kind {
         case .outgoing: return "phone.arrow.up.right"
-        case .end, .incomingEnd: return "phone.down.fill"
+        case .incomingEnd: return "phone.down.fill"
         case .incoming: return "phone.arrow.down.left"
+        case .recording: return "waveform"
         }
     }
 
     var body: some View {
-        let eventName = notificationDirection.map { "\($0) 알림 전송 요청" } ?? "자동화 실행"
         AirRecordCard {
-            AirRecordStatusRow(title: title, systemImage: systemImage,
-                               isConfirmed: lastEventAt != nil, accent: accent,
-                               accessibilityValue: lastEventAt == nil ? "\(eventName) 기록 없음" : "\(eventName) 기록 확인됨")
-            if let used = lastEventAt {
-                Text("최근 \(eventName): \(used.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text(notificationDirection.map { "\($0) 알림을 보내면 체크가 표시됩니다." }
-                     ?? "자동화를 실행하면 체크가 표시됩니다.")
-                    .font(.caption).foregroundStyle(.secondary)
+            switch kind {
+            case .outgoing(let date):
+                eventStatus("발신 알림 전송 요청", at: date, empty: "아직 발신 알림을 요청한 기록이 없습니다.")
+            case .incoming(let date):
+                eventStatus("수신 알림 전송 요청", at: date, empty: "아직 수신 알림을 요청한 기록이 없습니다.")
+            case .recording(let check):
+                recordingStatus(check)
+            case .incomingEnd(let date):
+                eventStatus("단축어 실행", at: date, empty: "통화가 끝날 때까지 기다리는 경우에만 사용하세요.")
             }
         }
+    }
+
+    @ViewBuilder
+    private func eventStatus(_ event: String, at date: Date?, empty: String) -> some View {
+        AirRecordStatusRow(title: title, systemImage: systemImage,
+                           isConfirmed: date != nil, accent: accent,
+                           accessibilityValue: date == nil ? "\(event) 기록 없음" : "\(event) 기록 확인됨")
+        if let date {
+            Text("최근 \(event) · \(date.formatted(date: .abbreviated, time: .standard))")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            Text(empty).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func recordingStatus(_ check: AirRecordRecordingCheck?) -> some View {
+        let result = check?.resultText ?? "아직 녹음확인 실행 기록이 없습니다."
+        let elapsed = check?.durationText.map { " · 소요 시간 \($0)" } ?? ""
+        AirRecordStatusRow(title: title, systemImage: systemImage,
+                           isConfirmed: check?.isConfirmed == true, accent: accent,
+                           accessibilityValue: result + elapsed)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(result + elapsed).accessibilityHidden(true)
+            if let check {
+                let started = check.startedAt.formatted(date: .abbreviated, time: .standard)
+                Text("최근 확인 시작 · \(started)")
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
     }
 }
 #endif

@@ -134,9 +134,10 @@ final class AirRecordStandbyAlert: ObservableObject {
         }
     }
 
-    func notifyCall(_ callID: UUID, isOutgoing: Bool) async -> Bool {
+    /// nil means the call or monitoring session ended before submission.
+    func notifyCall(_ callID: UUID, isOutgoing: Bool, isCurrent: @MainActor () -> Bool) async -> Bool? {
         let settings = await center.notificationSettings()
-        guard callAlertsEnabled, !Task.isCancelled else { return false }
+        guard callAlertsEnabled, !Task.isCancelled, isCurrent() else { return nil }
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral: break
         default: return false

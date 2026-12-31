@@ -11,6 +11,7 @@ struct AirRecordGlassView: View {
     @StateObject private var monitor = AirRecordMonitor.shared
     @StateObject private var standby = AirRecordLocationKeepAlive.shared
     @StateObject private var standbyAlert = AirRecordStandbyAlert.shared
+    @StateObject private var shortcutPresence = AirRecordShortcutPresence.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -51,6 +52,11 @@ struct AirRecordGlassView: View {
                 }
             }
         }
+        .modifier(AirRecordUpdatePopup(
+            versionLabel: version,
+            canPresent: scenePhase == .active && !showMount && !showLiveContainerNotice
+                && (!standby.isLiveContainer || didShowLiveContainerNotice)
+        ))
         .tint(accent)
         // Liquid Glass
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -95,12 +101,10 @@ struct AirRecordGlassView: View {
                 }
             monitoringCard
             standbySummary
-            AirRecordShortcutStatusView(accent: accent, kind: .outgoing,
-                                        notificationAt: standbyAlert.lastOutgoingNotificationAt)
-            AirRecordShortcutStatusView(accent: accent, kind: .end)
-            AirRecordShortcutStatusView(accent: accent, kind: .incoming,
-                                        notificationAt: standbyAlert.lastIncomingNotificationAt)
-            AirRecordShortcutStatusView(accent: accent, kind: .incomingEnd)
+            AirRecordShortcutStatusView(accent: accent, kind: .outgoing(standbyAlert.lastOutgoingNotificationAt))
+            AirRecordShortcutStatusView(accent: accent, kind: .incoming(standbyAlert.lastIncomingNotificationAt))
+            AirRecordShortcutStatusView(accent: accent, kind: .recording(shortcutPresence.lastRecordingCheck))
+            AirRecordShortcutStatusView(accent: accent, kind: .incomingEnd(shortcutPresence.lastIncomingEndActionRunAt))
             AirRecordPlannedFeatureView(title: "AirRec 메모 이름 수정", systemImage: "note.text", accent: accent)
             AirRecordPlannedFeatureView(title: "AirBeep (통화 녹음 고지 제거)", systemImage: "speaker.slash", accent: accent)
             AirRecordPlannedFeatureView(title: "AirBeep2 (통화 녹음 카운트다운 제거)", systemImage: "timer", accent: accent)
@@ -201,7 +205,6 @@ struct AirRecordGlassView: View {
             preparationCard
             backgroundCard
             shortcutCard
-            dynamicIslandCard
             incomingCallDisplayCard
             callTimingCard
             AirRecordVersionLabel(version: version)
@@ -373,8 +376,8 @@ struct AirRecordGlassView: View {
             shortcutInstallLink("AirRec(발신 상태확인) 단축어 추가",
                                 destination: URL(string: "https://www.icloud.com/shortcuts/2eb45eb15f104c14a49f0de632224779")!)
             shortcutInstallLink("AirRec(발신) 단축어 추가",
-                                destination: URL(string: "https://www.icloud.com/shortcuts/166f86f8c0b34120b3e710631db0bdf8")!)
-            outgoingRecordingGuide
+                                destination: URL(string: "https://www.icloud.com/shortcuts/9678bdbf7ea746fca0d3e3d037153317")!)
+            outgoingShortcutExampleLink
             shortcutInstallLink("AirRec(수신) 단축어 추가",
                                 destination: URL(string: "https://www.icloud.com/shortcuts/b62e2b435321485eb338515d669a8776")!)
             shortcutPermissionHint
@@ -390,8 +393,7 @@ struct AirRecordGlassView: View {
             DisclosureGroup("단축어 종류 설명") {
                 VStack(alignment: .leading, spacing: 12) {
                     AirRecordInfoRow("상태확인", value: "AirRec이 통화 감시를 준비했는지 확인합니다.")
-                    AirRecordInfoRow("녹음확인", value: "현재 통화에서 녹음 시작을 확인하면 즉시 ‘예’를 반환합니다. 확인 전에 통화가 끝나거나 45초가 지나면 ‘아니요’를 반환합니다.")
-                    AirRecordInfoRow("발신종료", value: "활성 통화가 모두 끝날 때까지 기다립니다.")
+                    AirRecordInfoRow("녹음확인", value: "현재 통화에서 녹음 시작을 확인하면 즉시 ‘예’를 반환합니다. 확인 전에 통화가 끝나거나 \(AirRecordRecordingWaitPolicy.timeoutSeconds)초가 지나면 ‘아니요’를 반환합니다.")
                     AirRecordInfoRow("수신종료", value: "수신 자동화에서 활성 통화가 모두 끝날 때까지 기다립니다.")
                 }
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
@@ -408,27 +410,32 @@ struct AirRecordGlassView: View {
         .buttonStyle(.bordered).controlSize(.large)
     }
 
-    private var outgoingRecordingGuide: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("단축어 앱에서 ‘AirRec(발신)’을 열고 **‘발신종료’를 ‘녹음확인’으로 교체**하세요. Wi-Fi에 연결되지 않았을 때만 아래 순서로 실행하세요.")
-            Text("셀룰러 데이터 끄기 → LocalDevVPN 연결 → 녹음확인 → 셀룰러 데이터 켜기")
-                .fontWeight(.semibold)
-            Text("‘녹음확인’은 최대 45초 동안 기다립니다. 결과가 ‘예’든 ‘아니요’든 데이터를 복구하도록 마지막 동작은 조건 없이 실행하세요.")
-        }
-        .font(.footnote).foregroundStyle(.secondary)
-    }
-
-    private var dynamicIslandCard: some View {
-        AirRecordCard {
-            AirRecordHeading("다이내믹 아일랜드", systemImage: "iphone", tint: accent)
-            Divider()
-            Button { openAppSettings() } label: {
-                settingsActionLabel("단축어 자동화 진행 표시 숨기기")
+    private var outgoingShortcutExampleLink: some View {
+        NavigationLink {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("두 조건문 모두 처음 가져온 Wi-Fi 이름을 선택하고 **‘값을 가지고 있지 않음’**으로 설정하세요.")
+                        Text("‘LocalDevVPN 연결 해제’는 마지막 ‘조건문 종료’ 아래에 두세요.")
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    Image("AirRecOutgoingShortcutExample")
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .accessibilityLabel("AirRec 발신 감지 알림을 받으면 LocalDevVPN을 연결하고 Wi-Fi 이름을 가져옵니다. Wi-Fi 이름이 없으면 셀룰러 데이터를 끕니다. 녹음확인을 실행한 뒤 처음에 Wi-Fi 이름이 없었다면 셀룰러 데이터를 다시 켭니다. 마지막으로 LocalDevVPN 연결을 해제합니다.")
+                }
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
+                .padding(8)
             }
-            .buttonStyle(.plain)
-            Text("AirRec 설정에서 ‘실시간 현황’을 끄면 다이내믹 아일랜드에 단축어 진행 상황이 표시되지 않습니다.")
-                .font(.footnote).foregroundStyle(.secondary)
+            .navigationTitle("AirRec(발신) 구성 예시")
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            settingsActionLabel("AirRec(발신) 구성 예시", systemImage: "chevron.right", titleColor: accent)
         }
+        .buttonStyle(.plain)
     }
 
     private var incomingCallDisplayCard: some View {
@@ -507,13 +514,6 @@ struct AirRecordGlassView: View {
             .accessibilityLabel("발신 녹음 대기 시간")
             .accessibilityValue("\(monitor.outgoingDelaySeconds)초")
             Text("새로 연결되는 발신 통화에 적용됩니다. 0초로 설정하면 추가 대기 없이 녹음을 준비합니다.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Divider()
-            Link(destination: URL(string: "shortcuts://")!) {
-                settingsActionLabel("발신종료 단축어 최대 대기 시간")
-            }
-            .buttonStyle(.plain)
-            Text("발신 알림 자동화에 추가한 ‘발신종료’ 동작에서 분 단위로 설정하세요. 기본값은 60분입니다.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

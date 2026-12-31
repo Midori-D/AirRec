@@ -13,12 +13,13 @@ struct AirRecordRecordingWaitPolicy: Sendable {
         let generation: UInt64
     }
 
-    enum Result: Equatable {
+    enum Result: String, Codable, Sendable {
         case confirmed, unconfirmed, stopped, superseded, timedOut, cancelled
         case callEnded, callChanged, multipleCalls
+        case notReady, noSingleCall, interrupted
     }
 
-    static let timeoutSeconds: Int64 = 45
+    static let timeoutSeconds: Int64 = 60
     let startedAt: ContinuousClock.Instant
     let deadline: ContinuousClock.Instant
     let callID: UUID

@@ -18,7 +18,7 @@ def verify(path):
         info = plistlib.loads(archive.read(prefix + 'Info.plist'))
         if info.get('CFBundleIdentifier') != 'com.midori.airrec':
             raise ValueError('Unexpected app identifier.')
-        if info.get('CFBundleShortVersionString') != '1.5.0' or str(info.get('CFBundleVersion')) != '53':
+        if info.get('CFBundleShortVersionString') != '1.5.1' or str(info.get('CFBundleVersion')) != '54':
             raise ValueError('Unexpected AX app version.')
         if info.get('CFBundleDisplayName') != 'AirRec' or info.get('CFBundleName') != 'AirRec':
             raise ValueError('Unexpected app display name.')
@@ -55,10 +55,10 @@ def verify(path):
             raise ValueError('Shortcut intent metadata missing.')
         extracted = json.loads(archive.read(actions_path))
         actions = extracted['actions']
-        expected_actions = {'WaitForAirRecordRecordingIntent', 'WaitForAirRecordCallEndIntent',
-                            'WaitForAirRecordIncomingCallEndIntent', 'CheckAirRecordStatusIntent'}
+        expected_actions = {'WaitForAirRecordRecordingIntent', 'WaitForAirRecordIncomingCallEndIntent',
+                            'CheckAirRecordStatusIntent'}
         if set(actions) != expected_actions:
-            raise ValueError('Expected recording confirmation, outgoing end, incoming end, and status Shortcut actions.')
+            raise ValueError('Expected recording confirmation, incoming end, and status Shortcut actions.')
         # App Intents metadata encodes Bool, the main app, and background mode as 1.
         background_bool = {
             'outputType': {'primitive': {'wrapper': {'typeIdentifier': 1}}},
@@ -72,27 +72,25 @@ def verify(path):
                                if shortcut.get('actionIdentifier') == 'WaitForAirRecordRecordingIntent']
         if len(recording_shortcuts) != 1 or recording_shortcuts[0]['shortTitle']['key'] != '녹음확인':
             raise ValueError('Expected one 녹음확인 App Shortcut.')
-        outgoing_end = actions['WaitForAirRecordCallEndIntent']
         incoming_end = actions['WaitForAirRecordIncomingCallEndIntent']
-        if outgoing_end['title']['key'] != '발신종료' or incoming_end['title']['key'] != '수신종료':
-            raise ValueError('Unexpected call-end action titles.')
+        if incoming_end['title']['key'] != '수신종료':
+            raise ValueError('Unexpected incoming call-end action title.')
         required_protocols = {'Cancellable', 'LongRunning', 'ProgressReporting'}
-        for action in (recording, outgoing_end, incoming_end):
+        for action in (recording, incoming_end):
             if any(action.get(key) != value for key, value in background_bool.items()):
                 raise ValueError('Wait actions must return Bool in the main app in background mode.')
             protocols = {name.rsplit('.', 1)[-1] for name in action.get('systemProtocols', [])}
             if not required_protocols.issubset(protocols):
                 raise ValueError('Wait actions must provide cancellable, long-running progress.')
-        for action in (outgoing_end, incoming_end):
-            parameters = action.get('parameters', [])
-            if len(parameters) != 1 or parameters[0].get('name') != 'waitMinutes':
-                raise ValueError('Expected one call-end waitMinutes parameter.')
-            parameter = parameters[0]
-            metadata = parameter.get('typeSpecificMetadata', [])
-            defaults = dict(zip(metadata[::2], metadata[1::2]))
-            if (parameter.get('title', {}).get('key') != '최대 대기 시간(분)' or
-                    defaults.get('LNValueTypeSpecificMetadataKeyDefaultValue') != {'int': {'wrapper': 60}}):
-                raise ValueError('Expected a call-end wait time in minutes with a 60-minute default.')
+        parameters = incoming_end.get('parameters', [])
+        if len(parameters) != 1 or parameters[0].get('name') != 'waitMinutes':
+            raise ValueError('Expected one incoming call-end waitMinutes parameter.')
+        parameter = parameters[0]
+        metadata = parameter.get('typeSpecificMetadata', [])
+        defaults = dict(zip(metadata[::2], metadata[1::2]))
+        if (parameter.get('title', {}).get('key') != '최대 대기 시간(분)' or
+                defaults.get('LNValueTypeSpecificMetadataKeyDefaultValue') != {'int': {'wrapper': 60}}):
+            raise ValueError('Expected an incoming call-end wait time in minutes with a 60-minute default.')
         status = actions['CheckAirRecordStatusIntent']
         if any(status.get(key) != value for key, value in background_bool.items()):
             raise ValueError('Status action must return Bool in the main app in background mode.')
@@ -101,12 +99,14 @@ def verify(path):
         if status['title']['key'] != '상태확인':
             raise ValueError('Unexpected status action title.')
         shortcuts = archive.read(prefix+'Metadata.appintents/root.ssu.yaml')
-        if any(name in shortcuts for name in
-               (b'WaitForAirRecordOutgoingCallIntent', b'WaitForAirRecordIncomingCallIntent')):
-            raise ValueError('A removed call-start App Shortcut is still registered.')
+        removed_actions = {'WaitForAirRecordOutgoingCallIntent', 'WaitForAirRecordIncomingCallIntent',
+                           'WaitForAirRecordCallEndIntent'}
+        if any(name.encode() in shortcuts for name in removed_actions) or any(
+                item.get('actionIdentifier') in removed_actions for item in extracted.get('autoShortcuts', [])):
+            raise ValueError('A removed App Shortcut is still registered.')
         if b'bundleIdentifier: com.midori.airrec' not in shortcuts or any(
                 action.encode() not in shortcuts for action in expected_actions):
-            raise ValueError('Expected recording confirmation, outgoing end, incoming end, and status App Shortcut registrations.')
+            raise ValueError('Expected recording confirmation, incoming end, and status App Shortcut registrations.')
         if any(name.endswith('embedded.mobileprovision') or '.xctest/' in name for name in names):
             raise ValueError('Profiles and XCTest plugins must not be distributed.')
         count = 0
@@ -150,7 +150,7 @@ def verify(path):
         for key in (b'AirRecord.outgoingAlert.lastNotificationAt', b'AirRecord.incomingAlert.lastNotificationAt'):
             if key not in executable:
                 raise ValueError('Call notification history is missing from the app binary.')
-        print(f'PASS: AirRec 1.5.0 (53), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, recording confirmation, call-end and status Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
+        print(f'PASS: AirRec 1.5.1 (54), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, recording confirmation, incoming call-end and status Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
 
 if __name__ == '__main__':
     verify(sys.argv[1])

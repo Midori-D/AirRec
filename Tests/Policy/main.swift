@@ -18,6 +18,58 @@ func call(_ id: UUID = firstID, connected: Bool = true, ended: Bool = false,
     AirRecordCallState(id: id, isOutgoing: outgoing, hasConnected: connected, hasEnded: ended, isOnHold: held)
 }
 
+// 발신·수신 알림과 빠른 수신 응답
+do {
+    var alerts = AirRecordCallAlertPolicy()
+    let ringing = call(connected: false)
+    alerts.beginMonitoring(calls: [ringing])
+    check(alerts.notifications(calls: [ringing], enabled: true).map(\.id) == [firstID],
+          "initial ringing snapshot still alerts")
+    alerts.beginMonitoring(calls: [ringing])
+    check(alerts.notifications(calls: [ringing], enabled: true).isEmpty,
+          "restart preserves the ringing alert request")
+    check(alerts.notifications(calls: [call()], enabled: true).isEmpty,
+          "answer after a ringing alert cannot duplicate it")
+    check(alerts.notifications(calls: [call(ended: true), call(secondID)], enabled: true).map(\.id) == [secondID],
+          "new incoming call first observed connected alerts immediately")
+    check(alerts.notifications(calls: [call(secondID)], enabled: true).isEmpty,
+          "connected callbacks cannot duplicate the fast-answer alert")
+    alerts.beginMonitoring(calls: [ringing])
+    check(alerts.notifications(calls: [call()], enabled: true).map(\.id) == [firstID],
+          "answer between initial ringing snapshot and first evaluation is not lost")
+}
+
+do {
+    var alerts = AirRecordCallAlertPolicy()
+    alerts.beginMonitoring(calls: [call()])
+    check(alerts.notifications(calls: [call()], enabled: true).isEmpty,
+          "monitor startup must not alert for an existing conversation")
+    check(alerts.notifications(calls: [call(secondID, held: true)], enabled: true).isEmpty
+          && alerts.notifications(calls: [call(secondID)], enabled: true).isEmpty,
+          "resuming a held incoming call is not a new answer")
+    check(alerts.notifications(calls: [call()], enabled: false).isEmpty
+          && alerts.notifications(calls: [call()], enabled: true).isEmpty,
+          "enabling alerts must not replay a connected call")
+    check(alerts.notifications(calls: [call(), call(secondID)], enabled: true).isEmpty
+          && alerts.notifications(calls: [call(secondID)], enabled: true).isEmpty,
+          "a connected call first seen during overlap never alerts when later alone")
+    let waiting = call(connected: false)
+    check(alerts.notifications(calls: [call(secondID), waiting], enabled: true).map(\.id) == [firstID],
+          "incoming call waiting still alerts")
+}
+
+do {
+    var alerts = AirRecordCallAlertPolicy()
+    let dialing = call(connected: false, outgoing: true)
+    alerts.beginMonitoring(calls: [call(secondID)])
+    check(alerts.notifications(calls: [call(secondID), dialing], enabled: true).isEmpty,
+          "outgoing alert requires one active call")
+    check(alerts.notifications(calls: [dialing], enabled: true).map(\.id) == [firstID],
+          "a single dialing call still alerts")
+    check(alerts.notifications(calls: [call(secondID, outgoing: true)], enabled: true).isEmpty,
+          "first observed connected outgoing call must not alert")
+}
+
 // 통화 녹음 검사
 do {
     var policy = AirRecordPolicy()
@@ -561,7 +613,7 @@ do {
     check(Wait(calls: [active, call(secondID)], generation: 7) == nil, "avoid ambiguous calls")
     let wait = Wait(calls: [call(secondID, ended: true), dialing], generation: 7, startedAt: start)!
     check(wait.callID == firstID, "bind to the only live call")
-    check(wait.deadline == start.advanced(by: .seconds(45)), "fixed 45 second limit")
+    check(wait.deadline == start.advanced(by: .seconds(60)), "fixed 60 second limit")
 
     func observe(_ outcome: Wait.NativeOutcome? = nil, after elapsed: Duration = .zero,
                  calls: [AirRecordCallState] = [call(outgoing: true)], generation: UInt64? = 7,
@@ -588,12 +640,39 @@ do {
     check(observe(.confirmed, generation: 8) == .superseded, "monitor restarted")
     check(observe(.confirmed, resultGeneration: 6) == .superseded, "stale result")
     check(observe(.confirmed, cancelled: true) == .cancelled, "cancellation wins")
-    check(observe(.confirmed, after: .milliseconds(44_999)) == .confirmed, "just before deadline")
-    check(observe(after: .seconds(45)) == .timedOut, "return false at deadline")
-    check(observe(.confirmed, after: .seconds(46)) == .timedOut, "late result after suspension")
+    check(observe(after: .seconds(45), calls: [dialing]) == nil, "keep waiting at the former limit")
+    check(observe(after: .seconds(50), calls: [ended]) == .callEnded, "hangup ends the extended wait")
+    check(observe(.confirmed, after: .milliseconds(59_999)) == .confirmed, "just before deadline")
+    check(observe(after: .seconds(60)) == .timedOut, "return false at deadline")
+    check(observe(.confirmed, after: .seconds(61)) == .timedOut, "late result after suspension")
     let next = Wait(calls: [call(secondID)], generation: 7, startedAt: wait.deadline)!
-    check(next.callID == secondID && next.deadline == start.advanced(by: .seconds(90)),
+    check(next.callID == secondID && next.deadline == start.advanced(by: .seconds(120)),
           "the next call gets a fresh wait without restarting monitoring")
+}
+
+do {
+    typealias Check = AirRecordRecordingCheck
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    var run = Check(startedAt: start)
+    check(run.result == nil && !run.isConfirmed && run.durationText == nil,
+          "starting an intent does not mean recording was confirmed")
+    let pendingData = try! JSONEncoder().encode(run)
+    let interrupted = Check.restored(from: pendingData)
+    check(interrupted?.result == .interrupted && interrupted?.startedAt == start
+          && interrupted?.durationText == nil, "no phantom wait or duration after restart")
+    run.finish(.confirmed, elapsed: .milliseconds(1350))
+    check(run.isConfirmed && abs((run.durationSeconds ?? 0) - 1.35) < 0.0001,
+          "confirmation records elapsed seconds including fractions")
+    let completedData = try! JSONEncoder().encode(run)
+    check(Check.restored(from: completedData) == run, "preserve result and timing across relaunch")
+    check(Check.restored(from: Data([0])) == nil, "ignore invalid stored data")
+    for outcome in [Check.Outcome.unconfirmed, .stopped, .superseded, .timedOut, .cancelled,
+                    .callEnded, .callChanged, .multipleCalls, .notReady, .noSingleCall, .interrupted] {
+        var failed = Check(startedAt: start)
+        failed.finish(outcome, elapsed: .milliseconds(15))
+        check(!failed.isConfirmed && failed.result == outcome && failed.durationText == "0.1초 미만",
+              "short failures must not show success or a misleading zero duration")
+    }
 }
 
 do {

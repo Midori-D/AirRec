@@ -170,7 +170,23 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
                  "위치 표시: \(standby.indicatorStatusText)",
                  "백그라운드 앱 새로 고침: \(standby.backgroundRefreshStatusText)",
                  "저전력 모드: \(standby.lowPowerModeEnabled ? "켜짐" : "꺼짐")",
-                 "마지막 실행 점검: \(lastStandbyCheck.map { $0.formatted(date: .omitted, time: .standard) } ?? "없음")"] + recentEvents).joined(separator: "\n")
+                 "마지막 실행 점검: \(lastStandbyCheck.map { $0.formatted(date: .omitted, time: .standard) } ?? "없음")"]
+                + shortcutDiagnostics + recentEvents).joined(separator: "\n")
+    }
+
+    private var shortcutDiagnostics: [String] {
+        func timestamp(_ date: Date?) -> String {
+            date?.formatted(date: .abbreviated, time: .standard) ?? "기록 없음"
+        }
+        let check = AirRecordShortcutPresence.shared.lastRecordingCheck
+        return [
+            "앱 번들 식별자: \(Bundle.main.bundleIdentifier ?? "확인 불가")",
+            "최근 발신 알림 전송 요청: \(timestamp(standbyAlert.lastOutgoingNotificationAt))",
+            "최근 수신 알림 전송 요청: \(timestamp(standbyAlert.lastIncomingNotificationAt))",
+            "최근 녹음확인 실행: \(timestamp(check?.startedAt))",
+            "녹음확인 결과: \(check?.resultText ?? "기록 없음")",
+            "녹음확인 소요 시간: \(check?.durationText ?? "—")"
+        ]
     }
 
     private let observer = CXCallObserver()
@@ -185,7 +201,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
     private var preparationID = UUID()
     private var nativeGeneration: UInt64?
     private var recordingResults: [UUID: AirRecordRecordingWaitPolicy.NativeResult] = [:]
-    private var notifiedCalls: Set<UUID> = []
+    private var callAlertPolicy = AirRecordCallAlertPolicy()
     private var loggedAXMilestones: [UUID: Set<AirRecordAXMilestone>] = [:]
     private let defaults: UserDefaults
     private static let recentEventsKey = "AirRecord.activity.recentEvents"
@@ -286,17 +302,21 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
     func beginRecordingWait() -> AirRecordRecordingWaitPolicy? {
         guard isEnabled, isMonitoringReady, let nativeGeneration,
               let wait = AirRecordRecordingWaitPolicy(calls: currentCalls(), generation: nativeGeneration) else {
-            recordEvent("녹음확인 · 감시 중인 통화 한 건 필요")
             return nil
         }
-        recordEvent("녹음확인 · 최대 45초 대기")
+        recordEvent("녹음확인 · 최대 \(AirRecordRecordingWaitPolicy.timeoutSeconds)초 대기")
         return wait
+    }
+
+    func recordRecordingCheck(_ check: AirRecordRecordingCheck) {
+        let duration = check.durationText.map { " · \($0)" } ?? ""
+        recordEvent("녹음확인 · \(check.resultText)" + duration)
     }
 
     /// Each invocation is an independent observer. Completion and cancellation
     /// never restart the monitor or interrupt the next call.
     func waitForRecordingFromShortcut(_ wait: AirRecordRecordingWaitPolicy,
-                                      onProgress: (Int64) -> Void) async -> Bool {
+                                      onProgress: (Int64) -> Void) async -> AirRecordRecordingWaitPolicy.Result {
         while true {
             let now = ContinuousClock.now
             let result = wait.result(
@@ -304,26 +324,14 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
                 currentGeneration: isMonitoringReady ? nativeGeneration : nil,
                 nativeResult: recordingResults[wait.callID],
                 nativeWorkInFlight: workerIsRunning, cancelled: Task.isCancelled)
-            if let result {
-                switch result {
-                case .confirmed: recordEvent("녹음확인 · 녹음 시작 확인됨")
-                case .unconfirmed: recordEvent("녹음확인 · 녹음 시작 미확인")
-                case .timedOut: recordEvent("녹음확인 · 45초 경과")
-                case .callEnded: recordEvent("녹음확인 · 통화 종료")
-                case .callChanged, .multipleCalls: recordEvent("녹음확인 · 통화 변경")
-                case .stopped, .superseded: recordEvent("녹음확인 · 감시 중단 또는 재시작")
-                case .cancelled: recordEvent("녹음확인 · 대기 취소")
-                }
-                return result == .confirmed
-            }
+            if let result { return result }
 
             onProgress(wait.startedAt.duration(to: now).components.seconds)
             let nextCheck = min(now.advanced(by: .milliseconds(200)), wait.deadline)
             do {
                 try await Task.sleep(until: nextCheck, clock: .continuous)
             } catch {
-                recordEvent("녹음확인 · 대기 취소")
-                return false
+                return .cancelled
             }
         }
     }
@@ -407,7 +415,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         }
 
         observer.setDelegate(self, queue: .main)
-        updateCalls()
+        updateCalls(startingMonitor: true)
         nativeGeneration = gate.start()
         isPreparing = false
         isRunning = true
@@ -515,27 +523,30 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         }
     }
 
-    private func updateCalls() {
+    private func updateCalls(startingMonitor: Bool = false) {
         let calls = currentCalls()
         gate.update(calls)
         let active = Set(calls.filter { !$0.hasEnded }.map(\.id))
         recordingResults = recordingResults.filter { active.contains($0.key) }
-        notifiedCalls.formIntersection(active)
         loggedAXMilestones = loggedAXMilestones.filter { active.contains($0.key) }
-        if isRunning && standbyAlert.callAlertsEnabled {
-            notifyWaitingCalls(calls, activeCount: active.count)
+        if startingMonitor {
+            callAlertPolicy.beginMonitoring(calls: calls)
+            return
         }
-    }
 
-    private func notifyWaitingCalls(_ calls: [AirRecordCallState], activeCount: Int) {
-        for call in calls where !call.hasConnected && !call.hasEnded && !call.isOnHold {
-            guard !call.isOutgoing || activeCount == 1 else { continue }
-            guard notifiedCalls.insert(call.id).inserted else { continue }
+        guard isRunning, let generation = nativeGeneration else { return }
+        let requests = callAlertPolicy.notifications(calls: calls, enabled: standbyAlert.callAlertsEnabled)
+        for call in requests {
             Task { [weak self] in
                 guard let self, self.isRunning else { return }
-                let submitted = await self.standbyAlert.notifyCall(call.id, isOutgoing: call.isOutgoing)
+                let submitted = await self.standbyAlert.notifyCall(call.id, isOutgoing: call.isOutgoing) {
+                    self.isRunning && self.nativeGeneration == generation &&
+                        self.currentCalls().contains { $0.id == call.id && !$0.hasEnded && !$0.isOnHold }
+                }
+                guard let submitted else { return }
                 let direction = call.isOutgoing ? "발신" : "수신"
-                self.recordEvent(submitted ? "\(direction) 알림 전송 요청" : "\(direction) 알림 전송 실패 · 알림 권한 확인")
+                let suffix = call.hasConnected ? " · 연결 후 첫 감지" : ""
+                self.recordEvent(submitted ? "\(direction) 알림 전송 요청" + suffix : "\(direction) 알림 전송 실패 · 알림 권한 확인")
             }
         }
     }
