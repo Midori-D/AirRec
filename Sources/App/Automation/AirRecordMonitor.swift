@@ -148,6 +148,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
     @Published private(set) var activationError: String? = nil
     @Published private(set) var status = "AirRec 비활성화됨"
     @Published private(set) var recentEvents: [String] = []
+    @Published private(set) var recentNoteCall: AirRecordNoteCall?
 
     var isMonitoringReady: Bool {
         isRunning && (!standby.isEnabled || standby.isRunning)
@@ -201,6 +202,8 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
     private var preparationID = UUID()
     private var nativeGeneration: UInt64?
     private var recordingResults: [UUID: AirRecordRecordingWaitPolicy.NativeResult] = [:]
+    private var noteCallTracker = AirRecordNoteCallTracker()
+    private var noteCallExpiry: Task<Void, Never>?
     private var callAlertPolicy = AirRecordCallAlertPolicy()
     private var loggedAXMilestones: [UUID: Set<AirRecordAXMilestone>] = [:]
     private let defaults: UserDefaults
@@ -458,6 +461,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
 
     private func pause(message: String) {
         preparationID = UUID()
+        resetNoteCall()
         gate.stop() // Invalidates worker callbacks before touching UI/task state.
         nativeGeneration = nil
         isRunning = false
@@ -524,9 +528,41 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
         }
     }
 
+    func recentNoteCall(matching noteDate: Date) -> AirRecordNoteCall? {
+        guard isMonitoringReady else { return nil }
+        // A shortcut can run just before the final CallKit callback reaches the main actor.
+        updateNoteCall(currentCalls())
+        return noteCallTracker.recent(matching: noteDate)
+    }
+
+    private func resetNoteCall() {
+        noteCallExpiry?.cancel()
+        noteCallExpiry = nil
+        noteCallTracker = AirRecordNoteCallTracker()
+        if recentNoteCall != nil { recentNoteCall = nil }
+    }
+
+    private func updateNoteCall(_ calls: [AirRecordCallState]) {
+        noteCallTracker.observe(calls)
+        let suggestion = noteCallTracker.recent()
+        guard suggestion != recentNoteCall else { return }
+        noteCallExpiry?.cancel()
+        noteCallExpiry = nil
+        recentNoteCall = suggestion
+        guard suggestion != nil else { return }
+        noteCallExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: AirRecordNoteCallTracker.lifetime) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            self?.resetNoteCall()
+        }
+    }
+
     private func updateCalls(startingMonitor: Bool = false) {
         let calls = currentCalls()
         gate.update(calls)
+        if startingMonitor { resetNoteCall() }
+        updateNoteCall(calls)
         let active = Set(calls.filter { !$0.hasEnded }.map(\.id))
         recordingResults = recordingResults.filter { active.contains($0.key) }
         loggedAXMilestones = loggedAXMilestones.filter { active.contains($0.key) }
@@ -664,6 +700,7 @@ final class AirRecordMonitor: NSObject, ObservableObject, CXCallObserverDelegate
             setStatus("이미 녹음 중 · 자동 시작 건너뜀")
         case .success(.recordingConfirmed):
             recordingResults[inspection.callID] = .init(outcome: .confirmed, generation: inspection.generation)
+            noteCallTracker.confirmRecording(for: inspection.callID)
             gate.markAlreadyRecording(inspection)
             AirRecordDiagnosticHistory.recordConfirmation(defaults: defaults)
             setStatus(AirRecordDiagnosticHistory.recordingConfirmation)

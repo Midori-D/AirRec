@@ -180,6 +180,35 @@ struct CheckAirRecordStatusIntent: AppIntent {
     }
 }
 
+/// Shortcuts passes just the selected note's name and creation date, never the note body.
+struct MakeAirRecordNoteFolderIntent: AppIntent {
+    static var title: LocalizedStringResource = "메모 폴더 이름 만들기"
+    static var description: IntentDescription = "선택한 녹음 메모의 이름과 생성일로 폴더 이름을 만듭니다. 결과를 메모 앱의 ‘폴더 생성’ 또는 ‘폴더 이름 변경’에 연결하세요. ‘이 동작의 형식’을 비워 두면 AirRec에 저장한 형식을 사용합니다. 메모 본문이나 녹음 파일은 필요하지 않습니다."
+    static var supportedModes: IntentModes { [.background] }
+    static var allowedExecutionTargets: IntentExecutionTargets { [.main] }
+
+    @Parameter(title: "메모 이름") var noteTitle: String?
+    @Parameter(title: "메모 생성일") var createdAt: Date?
+    @Parameter(title: "이 동작의 형식") var formatOverride: String?
+    @Parameter(title: "통화인") var caller: String?
+    @Parameter(title: "통화 시간(초)") var durationSeconds: Int?
+    @Parameter(title: "통화 방향(발신 또는 수신)") var direction: String?
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let format = try AirRecordNoteFolder.load().forAction(template: formatOverride)
+        let needsDuration = durationSeconds == nil && format.template.contains("<통화시간>")
+        let needsDirection = direction == nil && format.template.contains("<방향>")
+        var match: AirRecordNoteCall?
+        if let createdAt, needsDuration || needsDirection {
+            match = AirRecordMonitor.shared.recentNoteCall(matching: createdAt)
+        }
+        let folder = try format.nameForShortcut(noteTitle: noteTitle, createdAt: createdAt, caller: caller,
+                                                duration: durationSeconds, direction: direction, matchedCall: match)
+        return .result(value: folder)
+    }
+}
+
 struct AirRecordShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -199,6 +228,12 @@ struct AirRecordShortcuts: AppShortcutsProvider {
             phrases: ["\(.applicationName) 상태확인"],
             shortTitle: "상태확인",
             systemImageName: "checkmark.shield"
+        )
+        AppShortcut(
+            intent: MakeAirRecordNoteFolderIntent(),
+            phrases: ["\(.applicationName) 메모 폴더 이름 만들기"],
+            shortTitle: "메모 폴더 이름 만들기",
+            systemImageName: "folder.badge.plus"
         )
     }
 }

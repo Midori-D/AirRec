@@ -794,4 +794,6 @@ do {
     check(Wait.Result.noActiveCalls.allCallsEnded, "no active calls maps to true")
 }
 
-print("AirRecordPolicy: call safety, lease recovery, bounded IPC, permissions, waits, call-end waits and activation failure ownership passed")
+testAirRecordNoteCallTracker()
+testAirRecordNoteFolder()
+print("AirRecordPolicy: call safety, lease recovery, bounded IPC, permissions, waits, call-end waits, activation failures and note folders passed")

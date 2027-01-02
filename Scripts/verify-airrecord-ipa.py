@@ -18,7 +18,7 @@ def verify(path):
         info = plistlib.loads(archive.read(prefix + 'Info.plist'))
         if info.get('CFBundleIdentifier') != 'com.midori.airrec':
             raise ValueError('Unexpected app identifier.')
-        if info.get('CFBundleShortVersionString') != '1.5.2' or str(info.get('CFBundleVersion')) != '55':
+        if info.get('CFBundleShortVersionString') != '1.5.3' or str(info.get('CFBundleVersion')) != '56':
             raise ValueError('Unexpected AX app version.')
         if info.get('CFBundleDisplayName') != 'AirRec' or info.get('CFBundleName') != 'AirRec':
             raise ValueError('Unexpected app display name.')
@@ -56,9 +56,9 @@ def verify(path):
         extracted = json.loads(archive.read(actions_path))
         actions = extracted['actions']
         expected_actions = {'WaitForAirRecordRecordingIntent', 'WaitForAirRecordIncomingCallEndIntent',
-                            'CheckAirRecordStatusIntent'}
+                            'CheckAirRecordStatusIntent', 'MakeAirRecordNoteFolderIntent'}
         if set(actions) != expected_actions:
-            raise ValueError('Expected recording confirmation, call end, and status Shortcut actions.')
+            raise ValueError('Expected recording confirmation, call end, status and note folder name actions.')
         # App Intents metadata encodes Bool, the main app, and background mode as 1.
         background_bool = {
             'outputType': {'primitive': {'wrapper': {'typeIdentifier': 1}}},
@@ -98,6 +98,19 @@ def verify(path):
             raise ValueError('Status action must be a short background action without parameters.')
         if status['title']['key'] != '상태확인':
             raise ValueError('Unexpected status action title.')
+        note_id = 'MakeAirRecordNoteFolderIntent'
+        note = actions[note_id]
+        note_parameters = {p.get('name') for p in note.get('parameters', [])}
+        if (note['title']['key'] != '메모 폴더 이름 만들기' or note.get('openAppWhenRun') or
+                note.get('supportedModes') != background_bool['supportedModes'] or
+                note.get('allowedTargets') != background_bool['allowedTargets'] or
+                not note.get('outputType') or note['outputType'] == background_bool['outputType'] or
+                note_parameters != {'noteTitle', 'createdAt', 'formatOverride', 'caller', 'durationSeconds', 'direction'}):
+            raise ValueError('Unexpected note folder name action or parameters.')
+        shortcut_titles = [item['shortTitle']['key'] for item in extracted.get('autoShortcuts', [])
+                       if item.get('actionIdentifier') == note_id]
+        if shortcut_titles != ['메모 폴더 이름 만들기']:
+            raise ValueError('Expected one note folder name App Shortcut.')
         shortcuts = archive.read(prefix+'Metadata.appintents/root.ssu.yaml')
         removed_actions = {'WaitForAirRecordOutgoingCallIntent', 'WaitForAirRecordIncomingCallIntent',
                            'WaitForAirRecordCallEndIntent'}
@@ -106,7 +119,7 @@ def verify(path):
             raise ValueError('A removed App Shortcut is still registered.')
         if b'bundleIdentifier: com.midori.airrec' not in shortcuts or any(
                 action.encode() not in shortcuts for action in expected_actions):
-            raise ValueError('Expected recording confirmation, call end, and status App Shortcut registrations.')
+            raise ValueError('Expected recording confirmation, call end, status and note folder name registrations.')
         if any(name.endswith('embedded.mobileprovision') or '.xctest/' in name for name in names):
             raise ValueError('Profiles and XCTest plugins must not be distributed.')
         count = 0
@@ -150,7 +163,7 @@ def verify(path):
         for key in (b'AirRecord.outgoingAlert.lastNotificationAt', b'AirRecord.incomingAlert.lastNotificationAt'):
             if key not in executable:
                 raise ValueError('Call notification history is missing from the app binary.')
-        print(f'PASS: AirRec 1.5.2 (55), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, configurable recording confirmation, call-end and status Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
+        print(f'PASS: AirRec 1.5.3 (56), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, configurable recording confirmation, call-end, status and note folder name Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
 
 if __name__ == '__main__':
     verify(sys.argv[1])

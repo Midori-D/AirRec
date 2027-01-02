@@ -105,9 +105,9 @@ struct AirRecordGlassView: View {
             AirRecordShortcutStatusView(accent: accent, kind: .incoming(standbyAlert.lastIncomingNotificationAt))
             AirRecordShortcutStatusView(accent: accent, kind: .recording(shortcutPresence.lastRecordingCheck))
             AirRecordShortcutStatusView(accent: accent, kind: .incomingEnd(shortcutPresence.lastIncomingEndActionRunAt))
+            AirRecordNoteFolderLink(accent: accent)
             AirRecordPlannedFeatureView(title: "WireGuard 선택 지원", systemImage: "network", accent: accent,
                                         status: "구현 예정")
-            AirRecordPlannedFeatureView(title: "AirRec 메모 이름 수정", systemImage: "note.text", accent: accent)
             AirRecordPlannedFeatureView(title: "AirBeep (통화 녹음 고지 제거)", systemImage: "speaker.slash", accent: accent)
             AirRecordPlannedFeatureView(title: "AirBeep2 (통화 녹음 카운트다운 제거)", systemImage: "timer", accent: accent)
         }
@@ -216,6 +216,7 @@ struct AirRecordGlassView: View {
             preparationCard
             backgroundCard
             shortcutCard
+            AirRecordNoteFolderLink(accent: accent)
             incomingCallDisplayCard
             callTimingCard
             AirRecordVersionLabel(version: version)
@@ -420,6 +421,7 @@ struct AirRecordGlassView: View {
                     AirRecordInfoRow("상태확인", value: "AirRec이 통화 감시를 준비했는지 확인합니다.")
                     AirRecordInfoRow("녹음확인", value: "단축어에서 최대 대기 시간을 1~\(AirRecordRecordingWaitPolicy.maximumTimeoutSeconds)초로 직접 입력할 수 있습니다. 기본값은 \(AirRecordRecordingWaitPolicy.defaultTimeoutSeconds)초입니다. 녹음 시작을 확인하면 즉시 ‘예’를, 확인 전에 통화가 끝나거나 대기 시간이 지나면 ‘아니요’를 반환합니다.")
                     AirRecordInfoRow("통화종료", value: "발신·수신 통화가 모두 끝날 때까지 기다립니다. 전화를 직접 끊지는 않습니다.")
+                    AirRecordInfoRow("메모 폴더 이름 만들기", value: "선택한 통화 녹음 메모의 이름과 생성일로 폴더 이름을 만듭니다. 폴더 생성·이름 변경·이동 순서는 ‘녹음 메모 정리’에서 확인하세요.")
                 }
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
             }
