@@ -42,6 +42,7 @@ private struct AirRecordNoteFolderView: View {
     @State private var copiedName = false
     @State private var showGuide = true
     @State private var shortcutError: String?
+    private let exampleTitle = "미도리님과 통화"
     private let exampleDate = Calendar(identifier: .gregorian).date(
         from: DateComponents(year: 2026, month: 11, day: 2, hour: 20, minute: 15, second: 30)
     ) ?? Date()
@@ -126,9 +127,9 @@ private struct AirRecordNoteFolderView: View {
         if let issue = format.validationError {
             Text(issue.localizedDescription).foregroundStyle(.red)
             Text("기존에 저장한 형식을 유지합니다.").font(.footnote).foregroundStyle(.secondary)
-        } else if let example = try? format.render(date: exampleDate, caller: "미도리", duration: 300, direction: "발신") {
+        } else if let example = try? format.render(date: exampleDate, noteTitle: exampleTitle, duration: 300, direction: "발신") {
             VStack(alignment: .leading, spacing: 7) {
-                Text("미도리님과의 통화").font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: exampleTitle).font(.caption).foregroundStyle(.secondary)
                 Label {
                     Text(verbatim: example)
                 } icon: {

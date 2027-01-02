@@ -26,7 +26,7 @@ struct AirRecordNoteFolder: Codable, Equatable, Sendable {
             case .unknownToken: return "꺾쇠 안에는 날짜, 시간, 통화인, 통화시간, 방향, 연월 중 하나를 넣어 주세요."
             case .noToken: return "날짜나 통화인 등 항목을 하나 이상 넣어 주세요."
             case .missingDate: return "메모 생성일 또는 통화 날짜를 지정해 주세요."
-            case .missingCaller: return "통화인이나 ‘미도리님과의 통화’ 형식의 메모 이름을 입력해 주세요."
+            case .missingCaller: return "‘미도리님과 통화’ 또는 ‘통화 녹음’ 형식의 메모 이름을 넣거나 통화인을 직접 입력해 주세요."
             case .missingDuration: return "통화 시간을 초 단위로 입력하거나 형식에서 <통화시간>을 빼 주세요."
             case .missingDirection: return "발신·수신을 선택하거나 형식에서 <방향>을 빼 주세요."
             }
@@ -108,10 +108,10 @@ struct AirRecordNoteFolder: Codable, Equatable, Sendable {
     static func caller(from noteTitle: String?) -> String? {
         // Never use a note body or an already formatted title as a person's name.
         guard let title = clean(noteTitle) else { return nil }
-        for suffix in ["님과의 통화", "와의 통화", "과의 통화"] where title.hasSuffix(suffix) {
-            return clean(String(title.dropLast(suffix.count)))
-        }
-        return nil
+        if title == "통화 녹음" { return "상대방 미상" }
+        let suffix = "님과 통화"
+        guard title.hasSuffix(suffix) else { return nil }
+        return clean(String(title.dropLast(suffix.count)))
     }
 
     private static func clean(_ input: String?) -> String? {

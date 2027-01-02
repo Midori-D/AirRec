@@ -5,10 +5,20 @@ func testAirRecordNoteFolder() {
     typealias Folder = AirRecordNoteFolder
     let seoul = TimeZone(secondsFromGMT: 9 * 3600)!
     let date = Date(timeIntervalSince1970: 1_793_618_130)
-    let source = "미도리님과의 통화"
+    let source = "미도리님과 통화"
     var format = Folder()
     check((try? format.render(date: date, noteTitle: source, zone: seoul)) == "2026-11-02 20:15:30 미도리",
           "use note date and remove the known suffix")
+    check((try? format.render(date: date, noteTitle: "통화 녹음", zone: seoul)) ==
+          "2026-11-02 20:15:30 상대방 미상", "use the unknown caller label for the generic title")
+    let callerOnly = Folder(template: "<통화인>")
+    for (title, expected) in [(source, "미도리"), ("  통화 녹음  ", "상대방 미상")] {
+        let name = try? callerOnly.nameForShortcut(noteTitle: title, createdAt: nil, caller: nil,
+                                                  duration: nil, direction: nil, matchedCall: nil)
+        check(name == expected, "use only supported recording titles in Shortcuts")
+    }
+    check((try? callerOnly.render(date: nil, caller: "직접 입력", noteTitle: "통화 녹음")) == "직접 입력",
+          "an explicitly supplied name overrides the generic title")
     format.template = "<날짜><통화인>"
     check((try? format.render(date: date, noteTitle: source, zone: seoul)) == "2026-11-02미도리", "adjacent fields")
     format.template = "<날짜> <시간> <통화시간> <통화인>"
@@ -23,10 +33,12 @@ func testAirRecordNoteFolder() {
                                                 duration: 36, direction: "발신", matchedCall: recent)
     check(explicit == "[발신] 이름 <날짜> · 36초", "explicit name wins and is never interpreted as a token")
     check((try? format.render(date: date, noteTitle: source)) == nil, "do not fabricate missing metadata")
-    check(Folder.caller(from: "  김 미도리님과의 통화  ") == "김 미도리", "preserve spaces within a name")
-    check(Folder.caller(from: "미도리님과의 통화\n본문") == nil, "reject the body of a note")
-    check(Folder.caller(from: "프로젝트 회의") == nil, "never guess a person from an unrelated note")
-    check(Folder.caller(from: "님과의 통화") == nil, "no empty names")
+    check(Folder.caller(from: "  김 미도리님과 통화  ") == "김 미도리", "preserve spaces within a name")
+    for invalid in ["님과 통화", "홍길동과 통화", "미도리와 통화", "미도리님과의 통화",
+                    "김철수와의 통화", "홍길동과의 통화", "홍길동님과 통화 예정", "미도리님과 통화\n본문",
+                    "통화 녹음\n본문", "개인 통화 녹음", "프로젝트 회의"] {
+        check(Folder.caller(from: invalid) == nil, "reject unsupported titles and note bodies")
+    }
     format.template = "<날짜> · <시간>"
     format.dateStyle = .dots
     format.timeStyle = .minutes

@@ -18,7 +18,7 @@ def verify(path):
         info = plistlib.loads(archive.read(prefix + 'Info.plist'))
         if info.get('CFBundleIdentifier') != 'com.midori.airrec':
             raise ValueError('Unexpected app identifier.')
-        if info.get('CFBundleShortVersionString') != '1.5.3' or str(info.get('CFBundleVersion')) != '56':
+        if info.get('CFBundleShortVersionString') != '1.5.3' or str(info.get('CFBundleVersion')) != '57':
             raise ValueError('Unexpected AX app version.')
         if info.get('CFBundleDisplayName') != 'AirRec' or info.get('CFBundleName') != 'AirRec':
             raise ValueError('Unexpected app display name.')
@@ -163,7 +163,7 @@ def verify(path):
         for key in (b'AirRecord.outgoingAlert.lastNotificationAt', b'AirRecord.incomingAlert.lastNotificationAt'):
             if key not in executable:
                 raise ValueError('Call notification history is missing from the app binary.')
-        print(f'PASS: AirRec 1.5.3 (56), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, configurable recording confirmation, call-end, status and note folder name Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
+        print(f'PASS: AirRec 1.5.3 (57), button diagnostics, IP consent, diagnostic API, Files access, location standby permission, AppIcon, call notification history, configurable recording confirmation, call-end, status and note folder name Shortcut intents, Live Activity support, {count} signed arm64 binary(s), optional Always permission and contact GIF, no Helper/audio/microphone/direct connector/XCTest/profile.')
 
 if __name__ == '__main__':
     verify(sys.argv[1])
